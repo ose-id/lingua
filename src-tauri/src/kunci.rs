@@ -66,20 +66,34 @@ fn periksa(kunci: &str) -> Result<(), String> {
     if !(20..=200).contains(&kunci.len()) {
         return Err("Panjang API key tidak wajar. Pastikan yang disalin hanya kuncinya.".into());
     }
-    if !kunci.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') {
-        return Err("API key hanya boleh berisi huruf, angka, '-' dan '_'. Pastikan tidak ada spasi atau tanda kutip.".into());
+    // Format kunci Gemini ada dua: "AIza..." dan yang lebih baru "AQ.xxxx" (ada titik).
+    if !kunci.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_' || c == '.') {
+        return Err("API key hanya boleh berisi huruf, angka, '-', '_' dan '.'. Pastikan tidak ada spasi atau tanda kutip.".into());
     }
     Ok(())
 }
 
+/// Membersihkan ikutan yang sering ikut saat menyalin kunci: spasi/baris baru (termasuk di tengah),
+/// tanda kutip, dan awalan seperti `GEMINI_API_KEY=` dari file .env.
+pub fn normalisasi(mentah: &str) -> String {
+    let mut k = mentah.trim();
+    for awalan in ["GEMINI_API_KEY=", "GEMINI_API_KEY =", "export GEMINI_API_KEY="] {
+        if let Some(sisa) = k.strip_prefix(awalan) {
+            k = sisa.trim();
+        }
+    }
+    let k = k.trim_matches(|c: char| c == '"' || c == '\'' || c == '`');
+    k.chars().filter(|c| !c.is_whitespace()).collect()
+}
+
 pub fn simpan(app: &AppHandle, kunci: &str) -> Result<(), String> {
-    let kunci = kunci.trim();
-    periksa(kunci)?;
+    let kunci = normalisasi(kunci);
+    periksa(&kunci)?;
     let path = lokasi(app)?;
     if let Some(folder) = path.parent() {
         fs::create_dir_all(folder).map_err(|e| format!("Gagal membuat folder data aplikasi: {e}"))?;
     }
-    fs::write(&path, kunci).map_err(|e| format!("Gagal menyimpan API key: {e}"))
+    fs::write(&path, &kunci).map_err(|e| format!("Gagal menyimpan API key: {e}"))
 }
 
 pub fn hapus(app: &AppHandle) -> Result<(), String> {
@@ -97,10 +111,23 @@ mod tests {
     #[test]
     fn bentuk_kunci() {
         assert!(periksa("AIzaSyA1234567890abcdefghijklmnopqrstu").is_ok());
+        assert!(periksa("AQ.Contoh0123456789abcdefghijklmnopqrstuv_xyz").is_ok());
         assert!(periksa("").is_err());
         assert!(periksa("pendek").is_err());
         assert!(periksa("AIzaSyA1234567890 abcdefghijklmnopqrst").is_err());
         assert!(periksa("\"AIzaSyA1234567890abcdefghijklmnopqrstu\"").is_err());
+    }
+
+    #[test]
+    fn normalisasi_salinan() {
+        use super::normalisasi;
+        let k = "AIzaSyA1234567890abcdefghijklmnopqrstu";
+        assert_eq!(normalisasi(&format!("  {k}\n")), k);
+        assert_eq!(normalisasi(&format!("GEMINI_API_KEY={k}")), k);
+        assert_eq!(normalisasi(&format!("\"{k}\"")), k);
+        assert_eq!(normalisasi(&format!("GEMINI_API_KEY=\"{k}\"")), k);
+        assert_eq!(normalisasi("AIzaSyA1234567890\r\nabcdefghijklmnopqrstu"), k);
+        assert!(periksa(&normalisasi("kunci salah")).is_err());
     }
 
     #[test]
