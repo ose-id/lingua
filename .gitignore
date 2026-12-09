@@ -1,0 +1,57 @@
+# Logs
+logs
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+lerna-debug.log*
+
+node_modules
+dist
+dist-ssr
+*.local
+
+# Editor directories and files
+.vscode/*
+!.vscode/extensions.json
+.idea
+.DS_Store
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.sw?
+
+# Rahasia: jangan pernah di-commit
+.env
+.env.*
+!.env.example
+
+CLAUDE.md
+
+# Tambahan pengaman (kunci, sertifikat, data pribadi, hasil build)
+**/.env
+**/.env.*
+!**/.env.example
+gemini_api_key
+*.pem
+*.key
+*.p12
+*.pfx
+*.cer
+*.keystore
+*secret*
+*credentials*
+# Kunci penandatangan updater/installer Tauri
+*.tauri-signing-key*
+# Data pribadi lokal (riwayat, rekaman suara)
+*.db
+*.sqlite
+*.sqlite3
+*.wav
+*.mp3
+# Pengaturan lokal Claude Code
+.claude/
+# Hasil build installer
+src-tauri/target/
