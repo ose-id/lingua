@@ -208,7 +208,7 @@ Build lokal yang menghasilkan installer butuh variabel `TAURI_SIGNING_PRIVATE_KE
 
 ## Landing page (GitHub Pages)
 
-Landing page ada di folder `landing/`, sebagai workspace npm di repo yang sama. Dibuat dengan Vite dan Tailwind CSS v4, warnanya diambil dari logo (arang `#282830` dan putih).
+Landing page ada di folder `landing/`, sebagai workspace npm di repo yang sama. Dibuat dengan Vue 3, Vite, dan Tailwind CSS v4, warnanya diambil dari logo (arang `#282830` dan putih).
 
 ```powershell
 npm run landing:dev     # pratinjau di http://localhost:5173
