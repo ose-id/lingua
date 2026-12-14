@@ -6,6 +6,9 @@ import { listen } from "@tauri-apps/api/event";
 // Jendela pengaturan: dibuka dari menu avatar melayang. Menutup jendela ini tidak menghentikan pendengar.
 import { emit } from "@tauri-apps/api/event";
 import { openUrl } from "@tauri-apps/plugin-opener";
+import { check } from "@tauri-apps/plugin-updater";
+import { relaunch } from "@tauri-apps/plugin-process";
+import { getVersion } from "@tauri-apps/api/app";
 import { BAHASA, BAHASA_TERJEMAHAN, BAWAAN as bawaan, EVENT_AVATAR, EVENT_PENGATURAN, muat, muatAvatar, simpan, simpanAvatar, terapkan } from "./pengaturan.js";
 import { EVENT_PEMAKAIAN, jamReset, muatPemakaian, ringkas, totalToken } from "./pemakaian.js";
 import { pakaiPosisiAi } from "./posisiAi.js";
@@ -137,6 +140,39 @@ const keteranganSesi = computed(() => {
 
 // ---- Sambungan ke event backend ----
 const lepas = [];
+// ---- Pembaruan aplikasi ----
+// Pemeriksaan hanya saat tombol ditekan. Paket update ditandatangani; yang tidak cocok ditolak oleh plugin.
+const versiAplikasi = ref("");
+const pembaruan = ref(null);
+const statusPembaruan = ref("");
+const sibukPembaruan = ref(false);
+async function cekPembaruan() {
+  sibukPembaruan.value = true;
+  statusPembaruan.value = "Memeriksa…";
+  try {
+    pembaruan.value = await check();
+    statusPembaruan.value = pembaruan.value
+      ? `Versi ${pembaruan.value.version} tersedia.`
+      : "Aplikasi sudah versi terbaru.";
+  } catch (e) {
+    statusPembaruan.value = `Gagal memeriksa pembaruan: ${e}`;
+  } finally {
+    sibukPembaruan.value = false;
+  }
+}
+async function pasangPembaruan() {
+  sibukPembaruan.value = true;
+  statusPembaruan.value = "Mengunduh dan memasang…";
+  try {
+    await pembaruan.value.downloadAndInstall();
+    statusPembaruan.value = "Terpasang. Aplikasi dimulai ulang…";
+    await relaunch();
+  } catch (e) {
+    statusPembaruan.value = `Gagal memasang pembaruan: ${e}`;
+    sibukPembaruan.value = false;
+  }
+}
+
 // ---- API key Gemini ----
 // Kunci dikirim ke Rust saat disimpan, tapi tidak pernah dibaca kembali: tampilan hanya tahu ada/tidaknya.
 const LINK_API_KEY = "https://aistudio.google.com/apikey";
@@ -165,6 +201,7 @@ async function hapusKunci() {
 }
 
 onMounted(async () => {
+  versiAplikasi.value = await getVersion().catch(() => "");
   // Status dulu, baru dengarkan event (event sebelum tampilan siap bisa terlewat).
   status.value = await invoke("status_pendengar");
   statusKunci.value = await invoke("status_api_key");
@@ -347,6 +384,15 @@ onUnmounted(() => lepas.forEach((f) => f()));
         Setiap giliran, seluruh riwayat obrolan dihitung ulang sebagai token masuk, dan audio dihitung per detik,
         termasuk saat diam. Obrolan panjang jadi makin boros. Limit akun Anda ada di AI Studio → Rate Limit.
       </p>
+    </section>
+
+    <section class="kartu">
+      <h2>Pembaruan <small>(versi {{ versiAplikasi || "?" }})</small></h2>
+      <p class="info"><span>{{ statusPembaruan || "Periksa apakah ada versi baru di GitHub." }}</span></p>
+      <div class="tombol">
+        <button v-if="!pembaruan" :disabled="sibukPembaruan" @click="cekPembaruan">Periksa pembaruan</button>
+        <button v-else class="primer" :disabled="sibukPembaruan" @click="pasangPembaruan">Pasang versi {{ pembaruan.version }}</button>
+      </div>
     </section>
 
     <section class="kartu">

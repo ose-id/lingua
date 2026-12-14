@@ -1,0 +1,168 @@
+@import "tailwindcss";
+
+/* Warna diambil dari logo.png: arang #282830 dan putih. Variasi keabuan dari arang yang sama. */
+@theme {
+  --color-arang: #282830;
+  --color-arang-dalam: #1c1c22;
+  --color-arang-terang: #3a3a44;
+  --color-kabut: #9a9aa6;
+  --font-sans: "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
+}
+
+/* Latar gelap juga di <html>, supaya area di luar body (saat ditarik atau digulir berlebih) tidak putih. */
+html {
+  scroll-behavior: smooth;
+  background: var(--color-arang-dalam);
+  color-scheme: dark;
+}
+body {
+  margin: 0;
+  background: var(--color-arang-dalam);
+}
+
+/* Latar: gradasi arang dengan cahaya lembut yang bergerak pelan. */
+.latar {
+  background:
+    radial-gradient(60% 50% at 20% 10%, rgb(255 255 255 / 0.07), transparent 70%),
+    radial-gradient(50% 40% at 85% 30%, rgb(255 255 255 / 0.05), transparent 70%),
+    linear-gradient(180deg, var(--color-arang) 0%, var(--color-arang-dalam) 100%);
+}
+.cahaya {
+  animation: hanyut 18s ease-in-out infinite alternate;
+}
+@keyframes hanyut {
+  from {
+    transform: translate3d(-2%, -1%, 0) scale(1);
+  }
+  to {
+    transform: translate3d(3%, 2%, 0) scale(1.08);
+  }
+}
+
+/* Logo melayang dan berdenyut seperti avatar di aplikasi. */
+.logo-melayang {
+  animation: melayang 6s ease-in-out infinite;
+}
+@keyframes melayang {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-14px);
+  }
+}
+.cincin {
+  animation: cincin 3.2s ease-out infinite;
+}
+.cincin:nth-child(2) {
+  animation-delay: 1.6s;
+}
+@keyframes cincin {
+  from {
+    transform: scale(0.8);
+    opacity: 0.55;
+  }
+  to {
+    transform: scale(1.7);
+    opacity: 0;
+  }
+}
+
+/* Gelombang suara seperti saat mendengarkan. */
+.gelombang span {
+  display: block;
+  width: 4px;
+  border-radius: 999px;
+  background: #fff;
+  animation: gelombang 1.1s ease-in-out infinite;
+  transform-origin: center;
+}
+.gelombang span:nth-child(1) { animation-delay: -0.2s; }
+.gelombang span:nth-child(2) { animation-delay: -0.5s; }
+.gelombang span:nth-child(3) { animation-delay: -0.1s; }
+.gelombang span:nth-child(4) { animation-delay: -0.7s; }
+.gelombang span:nth-child(5) { animation-delay: -0.3s; }
+@keyframes gelombang {
+  0%,
+  100% {
+    transform: scaleY(0.3);
+  }
+  50% {
+    transform: scaleY(1);
+  }
+}
+
+/* Judul muncul kata demi kata. */
+.kata {
+  display: inline-block;
+  opacity: 0;
+  transform: translateY(0.45em);
+  filter: blur(6px);
+  animation: kata 0.9s cubic-bezier(0.2, 0.7, 0.2, 1) forwards;
+  animation-delay: calc(var(--i) * 90ms + 200ms);
+}
+@keyframes kata {
+  to {
+    opacity: 1;
+    transform: none;
+    filter: blur(0);
+  }
+}
+
+/* Elemen yang muncul saat digulir ke layar. */
+.muncul {
+  opacity: 0;
+  transform: translateY(28px);
+  transition:
+    opacity 0.8s cubic-bezier(0.2, 0.7, 0.2, 1),
+    transform 0.8s cubic-bezier(0.2, 0.7, 0.2, 1);
+  transition-delay: var(--tunda, 0ms);
+}
+.muncul.terlihat {
+  opacity: 1;
+  transform: none;
+}
+
+/* Garis langkah yang tergambar saat terlihat. */
+.garis-langkah {
+  transform: scaleY(0);
+  transform-origin: top;
+  transition: transform 1.4s cubic-bezier(0.2, 0.7, 0.2, 1) 0.2s;
+}
+.terlihat .garis-langkah,
+.garis-langkah.terlihat {
+  transform: scaleY(1);
+}
+
+/* Tombol dengan sorotan lembut saat disentuh. */
+.tombol {
+  transition:
+    transform 0.25s ease,
+    background-color 0.25s ease,
+    box-shadow 0.25s ease;
+}
+.tombol:hover {
+  transform: translateY(-2px);
+}
+
+/* Hormati pengaturan "kurangi gerakan" di Windows. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+  .kata {
+    opacity: 1;
+    filter: none;
+    transform: none;
+  }
+  .muncul {
+    opacity: 1;
+    transform: none;
+  }
+}

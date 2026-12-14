@@ -42,6 +42,18 @@
     ],
     "resources": [
       "resources/kws/*"
-    ]
+    ],
+    "createUpdaterArtifacts": true
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEZFMkRFQ0M3NTZCMUJDRDgKUldUWXZMRld4K3d0L21ERVI4Y3dPc0xyTFZ5Nm53SXAxQ1AxZ0NHc0J2eHJWU1VvS0JBbWx6dVQK",
+      "endpoints": [
+        "https://github.com/ose-id/lingua/releases/latest/download/latest.json"
+      ],
+      "windows": {
+        "installMode": "passive"
+      }
+    }
   }
 }

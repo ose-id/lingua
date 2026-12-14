@@ -1,0 +1,44 @@
+# Membangun installer Windows dan menandatanganinya untuk Tauri Updater saat tag v* didorong.
+# Hasilnya masuk sebagai DRAFT release: periksa dulu, lalu klik Publish. Pemakai baru menerima
+# pembaruan setelah release dipublikasikan (latest.json hanya terbaca lewat release terbaru).
+#
+# Secret yang harus dibuat di GitHub (Settings → Secrets and variables → Actions):
+#   TAURI_SIGNING_PRIVATE_KEY           isi file kunci privat (tutor-bahasa.key), BUKAN path
+#   TAURI_SIGNING_PRIVATE_KEY_PASSWORD  kosongkan jika kunci dibuat tanpa password
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+      - run: npm ci
+      - uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        with:
+          tagName: v__VERSION__
+          releaseName: "Tutor Bahasa v__VERSION__"
+          releaseBody: "Lihat perubahan di bawah."
+          releaseDraft: true
+          prerelease: false
+          args: --bundles nsis

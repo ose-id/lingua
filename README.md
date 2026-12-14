@@ -186,6 +186,39 @@ API key disimpan sebagai teks di `%APPDATA%\com.tutorbahasa.desktop\gemini_api_k
 tidak pernah ditampilkan lagi oleh aplikasi. Untuk menghapusnya: Pengaturan → **Hapus dari komputer ini**.
 Pemakaian token dihitung ke kuota akun Google pemilik kunci. Installer tidak pernah berisi API key.
 
+## Rilis dan pembaruan otomatis
+
+Aplikasi memeriksa pembaruan dari `latest.json` di release terbaru GitHub (tombol **Periksa pembaruan** di Pengaturan).
+Paket pembaruan ditandatangani dengan **kunci updater** (gratis, berbeda dari sertifikat Windows).
+
+**Kunci privat** ada di `%USERPROFILE%\.tauri\tutor-bahasa.key`. JANGAN dikomit atau dibagikan. Kalau hilang, pemakai
+tidak bisa menerima pembaruan lagi dan harus memasang ulang. Kunci publiknya sudah ada di `tauri.conf.json`.
+
+Rilis versi baru:
+1. Naikkan `version` di `package.json`, `src-tauri/tauri.conf.json`, dan `src-tauri/Cargo.toml` (harus sama).
+2. Commit, lalu buat dan dorong tag: `git tag v0.1.1` dan `git push origin v0.1.1`.
+3. Workflow **Release** membangun dan menandatangani installer, lalu membuat **draft** release berisi installer dan `latest.json`.
+4. Periksa draft-nya, lalu klik **Publish**. Setelah itu aplikasi yang sudah terpasang akan menemukan pembaruan.
+
+Secret yang harus ada di GitHub (Settings → Secrets and variables → Actions):
+- `TAURI_SIGNING_PRIVATE_KEY`: isi file `tutor-bahasa.key`
+- `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`: kosongkan (kunci dibuat tanpa password)
+
+Build lokal yang menghasilkan installer butuh variabel `TAURI_SIGNING_PRIVATE_KEY_PATH` (lihat `Build installer` di bawah).
+
+## Landing page (GitHub Pages)
+
+Landing page ada di folder `landing/`, sebagai workspace npm di repo yang sama. Dibuat dengan Vite dan Tailwind CSS v4, warnanya diambil dari logo (arang `#282830` dan putih).
+
+```powershell
+npm run landing:dev     # pratinjau di http://localhost:5173
+npm run landing:build   # hasil di landing/dist
+```
+
+Diterbitkan otomatis oleh `.github/workflows/pages.yml` setiap ada push ke `main` yang menyentuh `landing/`.
+Sekali saja: di GitHub, buka Settings → Pages, lalu pilih Source: **GitHub Actions**. Alamatnya
+https://ose-id.github.io/lingua/ (path `/lingua/` diatur di `landing/vite.config.js`).
+
 ## Struktur folder
 
 ```
