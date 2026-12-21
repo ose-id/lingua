@@ -217,7 +217,7 @@ npm run landing:build   # hasil di landing/dist
 
 Diterbitkan otomatis oleh `.github/workflows/pages.yml` setiap ada push ke `main` yang menyentuh `landing/`.
 Sekali saja: di GitHub, buka Settings → Pages, lalu pilih Source: **GitHub Actions**. Alamatnya
-https://ose-id.github.io/lingua/ (path `/lingua/` diatur di `landing/vite.config.js`).
+https://lingua.ose.web.id/ (`base: "/"` di `landing/vite.config.js`).
 
 ## Struktur folder
 
