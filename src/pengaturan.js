@@ -17,9 +17,11 @@ export const BAWAAN = {
   suara: "Kore",
   bahasa: "English",
   level: "B1",
-  pakai_speaker: false,
+  keluaran: "otomatis", // "otomatis" | "speaker" | "headphone"
   terjemahan: true,
   bahasa_terjemahan: "Indonesian",
+  koreksi: true,
+  mode_game: true,
   // Hanya dipakai tampilan (Rust mengabaikannya). 0 = tanpa batas.
   batas_token_harian: 1_000_000,
 };
@@ -47,8 +49,16 @@ export const BAHASA_TERJEMAHAN = [
 ];
 export const labelTerjemahan = (nama) => BAHASA_TERJEMAHAN.find((b) => b.nama === nama)?.label ?? nama;
 
-export const muat = () => ({ ...BAWAAN, ...JSON.parse(localStorage.getItem(KUNCI) || "{}") });
+export function muat() {
+  const { pakai_speaker, ...tersimpan } = JSON.parse(localStorage.getItem(KUNCI) || "{}");
+  // Versi lama memakai centang "pakai_speaker".
+  if (pakai_speaker && !tersimpan.keluaran) tersimpan.keluaran = "speaker";
+  return { ...BAWAAN, ...tersimpan };
+}
 export const simpan = (p) => localStorage.setItem(KUNCI, JSON.stringify(p));
+
+/** Backend sudah memegang pengaturan (mendengarkan, dibisukan, atau dijeda): perubahan harus dikirim lagi. */
+export const sudahDimulai = (keadaan) => ["memuat", "mendengarkan", "bisu", "game"].includes(keadaan);
 
 /** Mulai (ulang) mendengarkan dengan pengaturan ini. */
 export const terapkan = (p) => invoke("mulai_mendengar", { pengaturan: { ...p, mic: p.mic || null } });

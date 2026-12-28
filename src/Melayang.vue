@@ -18,11 +18,14 @@ import {
   muat,
   muatAvatar,
   simpan,
+  sudahDimulai,
   terapkan,
 } from "./pengaturan.js";
 import { EVENT_PEMAKAIAN, muatPemakaian, ringkas, simpanPemakaian, totalToken } from "./pemakaian.js";
 import { pakaiPosisiAi } from "./posisiAi.js";
 import TeksAi from "./TeksAi.vue";
+import Ikon from "./Ikon.vue";
+import KartuKoreksi from "./KartuKoreksi.vue";
 import Pengaturan from "./Pengaturan.vue";
 
 const jendela = getCurrentWindow();
@@ -37,7 +40,7 @@ const avatar = ref(muatAvatar());
 const aktif = computed(() => ["memuat", "mendengarkan"].includes(status.value.keadaan));
 const obrolan = computed(() => status.value.keadaan === "mendengarkan" && status.value.mode === "obrolan");
 const keadaanAvatar = computed(() => {
-  if (status.value.keadaan === "error") return "error";
+  if (["error", "bisu", "game"].includes(status.value.keadaan)) return status.value.keadaan;
   if (!aktif.value) return "berhenti";
   if (!obrolan.value) return "siaga";
   if (sesi.value === "menyambung") return "menyambung";
@@ -48,6 +51,8 @@ const judul = computed(
     ({
       error: "Error",
       berhenti: "Tidak mendengarkan",
+      bisu: "Mikrofon dibisukan",
+      game: "Dijeda: ada aplikasi layar penuh",
       siaga: `Siaga: ucapkan ${status.value.kata.filter((k) => k.jenis === "wake").map((k) => k.teks).join(" / ")}`,
       menyambung: "Menyambung ke Gemini…",
       ai: "AI berbicara",
@@ -118,7 +123,7 @@ function ubahPengaturan(perubahan, pesanTeks) {
     terapkanNanti = true;
     tampilkanPesan(`${pesanTeks} Berlaku di obrolan berikutnya.`, "info", 5000);
   } else {
-    if (aktif.value) terapkan(p);
+    if (sudahDimulai(status.value.keadaan)) terapkan(p);
     tampilkanPesan(pesanTeks, "info", 4000);
   }
 }
@@ -127,6 +132,12 @@ const gantiTerjemahan = (b) =>
   b
     ? ubahPengaturan({ terjemahan: true, bahasa_terjemahan: b.nama }, `Terjemahan ke bahasa ${b.label}.`)
     : ubahPengaturan({ terjemahan: false }, "Terjemahan dimatikan.");
+
+const dibisukan = computed(() => status.value.keadaan === "bisu");
+function gantiBisu() {
+  tutupMenu();
+  invoke("atur_bisu", { bisu: !dibisukan.value });
+}
 
 // Tekan lalu lepas tanpa bergerak = klik (buka menu); bergerak lebih dari 4 px = geser jendela.
 let tekan = null;
@@ -161,9 +172,23 @@ const bahasaTerjemahan = ref(muat().bahasa_terjemahan);
 // Terjemahan disorot sejajar dengan ucapan AI: dianggap mulai bersama potongan transkrip pertama.
 const potonganTerjemahan = (g) => (g.potongan.length ? [{ teks: g.terjemahan, mulai: g.potongan[0].mulai }] : []);
 
+// Koreksi untuk ucapan pengguna yang terakhir. Disimpan terpisah dari giliran AI, karena bisa datang sebelum AI
+// bicara, di tengah, atau sesudah gilirannya selesai.
+const koreksi = ref([]);
+let koreksiGiliranIni = false;
+function terimaKoreksi(daftar) {
+  koreksi.value = koreksiGiliranIni ? [...koreksi.value, ...daftar] : daftar;
+  koreksiGiliranIni = true;
+  // AI belum/tidak bicara: tetap disembunyikan sendiri. Kalau AI bicara, giliran yang mengatur waktunya.
+  if (giliranSelesai) sembunyikanNanti(15000);
+}
+
 /** Giliran AI yang sedang berjalan (dibuat baru kalau giliran sebelumnya sudah selesai). */
 function giliranAktif() {
-  if (giliranSelesai || !giliran.value) giliran.value = { potongan: [], akhir: null, terjemahan: "" };
+  if (giliranSelesai || !giliran.value) {
+    giliran.value = { potongan: [], akhir: null, terjemahan: "" };
+    if (!koreksiGiliranIni) koreksi.value = []; // milik ucapan sebelumnya
+  }
   giliranSelesai = false;
   pesan.value = null;
   clearTimeout(timerSembunyi);
@@ -189,6 +214,8 @@ function sembunyikanNanti(ms) {
     timerSembunyi = null;
     giliran.value = null;
     pesan.value = null;
+    koreksi.value = [];
+    koreksiGiliranIni = false;
   }, ms);
 }
 // Selama mouse di atas gelembung, gelembung tidak disembunyikan (supaya sempat dibaca / digulir).
@@ -319,7 +346,7 @@ function saatDigeser(pos) {
   clearTimeout(timerSimpanPosisi);
   timerSimpanPosisi = setTimeout(() => {
     localStorage.setItem(KUNCI_POSISI, JSON.stringify({ x: pos.x, y: pos.y }));
-    if (!gelembung.value && !menuBuka.value) tentukanSisi(pos);
+    if (!gelembung.value && !menuBuka.value && !koreksi.value.length) tentukanSisi(pos);
   }, 400);
 }
 
@@ -334,8 +361,8 @@ async function bukaMenu() {
   const items = [{ text: panelBuka.value ? "Tutup pengaturan" : "Pengaturan…", action: () => (panelBuka.value = !panelBuka.value) }];
   if (obrolan.value) items.push({ text: "Akhiri obrolan", action: () => invoke("akhiri_obrolan") });
   items.push(
-    aktif.value
-      ? { text: "Berhenti mendengarkan", action: () => invoke("berhenti_mendengar") }
+    sudahDimulai(status.value.keadaan)
+      ? { text: dibisukan.value ? "Nyalakan mikrofon" : "Bisukan mikrofon", action: gantiBisu }
       : adaKunci.value
         ? { text: "Mulai mendengarkan", action: mulaiDenganSapaan }
         : { text: "Isi API key Gemini…", action: bukaPengaturan },
@@ -358,7 +385,13 @@ onMounted(async () => {
   status.value = await invoke("status_pendengar");
   adaKunci.value = (await invoke("status_api_key")).ada;
   lepas.push(
-    await listen("wakeword:status", (e) => (status.value = e.payload)),
+    await listen("wakeword:status", (e) => {
+      const sebelumnya = status.value.keadaan;
+      status.value = e.payload;
+      // Bisa dibisukan dari tray, jadi pesannya mengikuti status, bukan tombol. Mode game sengaja tanpa pesan.
+      if (dibisukan.value && sebelumnya !== "bisu") tampilkanPesan("Mikrofon dibisukan.", "info", 3000);
+    }),
+    await listen("tray:pengaturan", bukaPengaturan),
     await listen("wakeword:level", (e) => {
       level.value = e.payload;
       perbaruiPosisi(e.payload);
@@ -367,6 +400,8 @@ onMounted(async () => {
       giliran.value = null;
       pesan.value = null;
       giliranSelesai = true;
+      koreksi.value = [];
+      koreksiGiliranIni = false;
     }),
     await listen("gemini:status", (e) => (sesi.value = e.payload.keadaan)),
     await listen("gemini:transkrip", (e) => {
@@ -378,23 +413,26 @@ onMounted(async () => {
       const g = giliranAktif();
       g.terjemahan = g.terjemahan ? `${g.terjemahan} ${e.payload.teks}` : e.payload.teks;
     }),
+    await listen("gemini:koreksi", (e) => terimaKoreksi(e.payload)),
     await listen("gemini:giliran-selesai", (e) => {
       giliranSelesai = true;
+      koreksiGiliranIni = false;
       if (giliran.value) giliran.value.akhir = e.payload.akhir;
       // Audio biasanya masih diputar saat giliran selesai: sembunyikan 7 detik setelah audionya habis.
       const sisa = Math.max(0, e.payload.akhir - posisi.value);
-      sembunyikanNanti(sisa * 1000 + 7000);
+      sembunyikanNanti(sisa * 1000 + (koreksi.value.length ? 12000 : 7000)); // koreksi butuh waktu baca
     }),
     await listen("gemini:disela", () => {
       giliranSelesai = true;
-      sembunyikanNanti(2500);
+      koreksiGiliranIni = false;
+      sembunyikanNanti(koreksi.value.length ? 8000 : 2500);
     }),
     await listen("obrolan:selesai", (e) => {
       sesi.value = "";
       giliranSelesai = true;
       if (["error", "kuota"].includes(e.payload.alasan)) tampilkanPesan(e.payload.pesan, "error", 10000);
       // Pamitan AI dibiarkan terbaca sebentar.
-      else sembunyikanNanti(giliran.value ? 4000 : 0);
+      else sembunyikanNanti(koreksi.value.length ? 12000 : giliran.value ? 4000 : 0);
       if (terapkanNanti) {
         terapkanNanti = false;
         terapkan(muat());
@@ -432,7 +470,7 @@ onMounted(async () => {
 
   // Tanpa API key: jangan mendengarkan (mic tidak dibuka), langsung buka Pengaturan supaya kunci diisi.
   if (!adaKunci.value) bukaPengaturan();
-  else if (!aktif.value) await mulaiDenganSapaan();
+  else if (!sudahDimulai(status.value.keadaan)) await mulaiDenganSapaan();
 });
 
 /** Mulai mendengarkan, lalu beri tahu cara memulai obrolan. */
@@ -464,24 +502,30 @@ onUnmounted(() => {
       @pointerup="avatarLepas"
     >
       <img :src="avatar || '/logo.png'" alt="" />
-      <span class="titik"></span>
+      <span v-if="keadaanAvatar === 'bisu'" class="lencana"><Ikon nama="mik-mati" /></span>
+      <span v-else-if="keadaanAvatar === 'game'" class="lencana"><Ikon nama="jeda" /></span>
+      <span v-else class="titik"></span>
     </div>
+    <div class="kolom">
     <Transition name="menu" mode="out-in">
       <div v-if="menuBuka" :key="halamanMenu" class="menu">
         <template v-if="halamanMenu === 'utama'">
           <button v-if="!adaKunci" class="item penting" style="--i: 0" @click="bukaPengaturan(); tutupMenu()">
-            <span class="ikon">🔑</span> Isi API key Gemini
+            <Ikon nama="kunci" /> Isi API key Gemini
           </button>
           <button class="item" :style="{ '--i': 0 + geser }" @click="bukaPengaturan(); tutupMenu()">
-            <span class="ikon">⚙</span> Pengaturan
+            <Ikon nama="pengaturan" /> Pengaturan
           </button>
           <button class="item" :style="{ '--i': 1 + geser }" @click="halamanMenu = 'bahasa'">
-            <span class="ikon">🌐</span> Ganti bahasa <small>{{ labelBahasa(bahasa) }}</small>
+            <Ikon nama="bahasa" /> Ganti bahasa <small>{{ labelBahasa(bahasa) }}</small>
           </button>
           <button class="item" :style="{ '--i': 2 + geser }" @click="halamanMenu = 'terjemahan'">
-            <span class="ikon">💬</span> Terjemahan <small>{{ tampilTerjemahan ? labelTerjemahan(bahasaTerjemahan) : "Mati" }}</small>
+            <Ikon nama="terjemahan" /> Terjemahan <small>{{ tampilTerjemahan ? labelTerjemahan(bahasaTerjemahan) : "Mati" }}</small>
           </button>
-          <div class="item token" :style="{ '--i': 3 + geser }" :title="`Masuk ${pemakaian.masuk.toLocaleString('id-ID')}, keluar ${pemakaian.keluar.toLocaleString('id-ID')}, ${pemakaian.sesi} sesi`">
+          <button v-if="sudahDimulai(status.keadaan)" class="item" :style="{ '--i': 3 + geser }" @click="gantiBisu">
+            <Ikon :nama="dibisukan ? 'mik' : 'mik-mati'" /> {{ dibisukan ? "Nyalakan mikrofon" : "Bisukan mikrofon" }}
+          </button>
+          <div class="item token" :style="{ '--i': 4 + geser }" :title="`Masuk ${pemakaian.masuk.toLocaleString('id-ID')}, keluar ${pemakaian.keluar.toLocaleString('id-ID')}, ${pemakaian.sesi} sesi`">
             <span>
               Token hari ini <b>{{ ringkas(totalToken(pemakaian)) }}</b>
               <template v-if="batas > 0"> / {{ ringkas(batas) }}</template>
@@ -555,6 +599,18 @@ onUnmounted(() => {
         <p v-else>{{ gelembung.teks }}</p>
       </div>
     </Transition>
+    <Transition name="menu">
+      <div
+        v-if="koreksi.length && !menuBuka && !panelBuka"
+        class="gelembung daftar-koreksi"
+        @mouseenter="tahanGelembung"
+        @mouseleave="lepasGelembung"
+      >
+        <b>Koreksi</b>
+        <KartuKoreksi v-for="(k, i) in koreksi" :key="k.id ?? i" :koreksi="k" />
+      </div>
+    </Transition>
+    </div>
     <div v-show="panelBuka" class="panel" :style="{ maxHeight: tinggiPanel + 'px' }">
       <button class="tutup-panel" title="Tutup" @click="panelBuka = false">✕</button>
       <Pengaturan />
@@ -619,6 +675,26 @@ body {
   color: var(--teks);
   cursor: pointer;
 }
+/* Gelembung ucapan AI (atau menu) di atas, kartu koreksi di bawahnya. */
+.kolom {
+  display: flex;
+  flex-direction: column;
+}
+.kolom:empty {
+  display: none;
+}
+.daftar-koreksi {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 240px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+.daftar-koreksi b {
+  font-size: 12px;
+  opacity: 0.7;
+}
 .isi.kanan {
   flex-direction: row-reverse;
 }
@@ -646,7 +722,9 @@ body {
   object-fit: cover;
   pointer-events: none;
 }
-.avatar.berhenti {
+.avatar.berhenti,
+.avatar.bisu,
+.avatar.game {
   filter: grayscale(1);
   opacity: 0.6;
 }
@@ -707,6 +785,25 @@ body {
   border: 2px solid #fff;
   background: #98a0ad;
   pointer-events: none;
+}
+/* Pengganti titik saat mikrofon dibisukan atau dijeda. */
+.lencana {
+  position: absolute;
+  bottom: 0;
+  right: 0;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  border: 2px solid #fff;
+  background: #3a3a44;
+  color: #fff;
+  pointer-events: none;
+}
+.lencana svg {
+  width: 15px;
+  height: 15px;
 }
 .siaga .titik,
 .obrolan .titik {
@@ -805,10 +902,6 @@ body {
 .item small {
   margin-left: auto;
   opacity: 0.65;
-}
-.ikon {
-  width: 18px;
-  text-align: center;
 }
 .item.token {
   flex-direction: column;

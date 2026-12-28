@@ -16,7 +16,9 @@ Masih tahap awal. Yang sudah berjalan:
 - [x] Deteksi wake word lokal (sherpa-onnx), tampil di jendela aplikasi dengan bunyi "ding"
 - [x] Mode obrolan: mulai dengan wake word, selesai dengan kata stop, diam, atau tombol (belum ada AI yang menjawab)
 - [ ] Percakapan suara dengan Gemini Live (sudah tersambung, menunggu tes dengan suara sendiri)
-- [ ] Kartu koreksi, transkrip, jendela melayang, tray, mode game
+- [ ] Kartu koreksi (sudah dibuat dan disimpan ke SQLite, menunggu tes dengan suara sendiri)
+- [ ] Transkrip dan jendela melayang (sudah dibuat, menunggu konfirmasi)
+- [ ] Ikon tray, bisukan mikrofon, mode game (sudah dibuat, menunggu tes dengan game sungguhan)
 - [ ] Riwayat dan progres belajar (SQLite)
 
 Jendela aplikasi saat ini berisi halaman tes wake word. Rencana lengkap ada di [CLAUDE.md](CLAUDE.md).
@@ -75,7 +77,7 @@ perubahan di `src-tauri/` (Rust) memicu compile ulang.
 Aplikasi muncul sebagai **avatar bundar kecil** yang melayang di atas jendela lain (pojok kanan bawah saat pertama kali).
 Klik avatar untuk membuka menu beranimasi: **Pengaturan**, **Ganti bahasa** (Inggris, Jepang, Korea, Mandarin,
 Arab, Prancis, Jerman, Spanyol), dan meteran **token hari ini**. Tekan lalu geser untuk memindahkan avatar.
-Klik kanan membuka menu Windows: **Pengaturan…**, **Akhiri obrolan**, **Mulai/Berhenti mendengarkan**, dan **Keluar**. Saat AI bicara, ucapannya muncul
+Klik kanan membuka menu Windows: **Pengaturan…**, **Akhiri obrolan**, **Bisukan/Nyalakan mikrofon**, dan **Keluar**. Saat AI bicara, ucapannya muncul
 di gelembung teks di samping avatar. Warna cincin avatar menunjukkan keadaan: hijau = mendengarkan Anda,
 biru berdenyut = AI bicara, abu-abu = tidak mendengarkan, merah = error.
 Selama AI bicara, kata yang sedang diucapkan disorot di gelembung, begitu juga terjemahannya di bawahnya (perkiraan
@@ -89,7 +91,7 @@ Aplikasi langsung masuk mode **siaga** dan mendengarkan wake word (default **"HE
 1. **Siaga:** ucapkan wake word. Bunyi "ding" naik dan cincin avatar menyala (di panel Pengaturan status jadi **Mode obrolan**).
 2. **Mode obrolan:** aplikasi menyambung ke Gemini (±1 detik), lalu silakan bicara dalam bahasa target. AI menjawab dengan
    suara, dan transkrip kedua pihak muncul di kartu **Percakapan**. Memakai headphone, Anda bisa memotong AI kapan saja.
-   Kalau memakai speaker, centang **Suara AI lewat speaker** di pengaturan supaya AI tidak mendengar suaranya sendiri
+   Kalau memakai speaker (dikenali otomatis, bisa diubah di **Suara AI keluar lewat**), mikrofon ditahan selama AI bicara supaya AI tidak mendengar suaranya sendiri
    (konsekuensinya AI tidak bisa dipotong). Audio hanya dikirim ke Gemini di mode ini.
 3. **Selesai:** bilang saja ke AI bahwa Anda ingin berhenti ("stop", "goodbye", "udah dulu ya"); AI berpamitan lalu
    obrolan ditutup. Bisa juga dengan kata stop cadangan (default **"STOP"**, dideteksi lokal), diam selama waktu yang diatur
@@ -228,6 +230,8 @@ tutor-bahasa/
 ├── src/pengaturan.js           Pengaturan bersama kedua jendela
 ├── src/pemakaian.js            Hitungan token harian
 ├── src/TeksAi.vue              Teks AI dengan sorotan kata yang sedang diucapkan
+├── src/Ikon.vue                Ikon SVG tampilan
+├── src/KartuKoreksi.vue        Kartu koreksi (salah dicoret, versi benar, alasan)
 ├── src/posisiAi.js             Posisi audio AI untuk sorotan
 ├── src-tauri/
 │   ├── src/
@@ -237,6 +241,9 @@ tutor-bahasa/
 │   │   ├── pendengar.rs        Thread pendengar: mode siaga/obrolan, kirim event ke tampilan
 │   │   ├── gemini.rs           Sesi Gemini Live (WebSocket)
 │   │   ├── kunci.rs            API key Gemini pemakai (disimpan di AppData)
+│   │   ├── simpanan.rs         Koreksi tersimpan (SQLite di AppData)
+│   │   ├── tray.rs             Ikon di dekat jam dan menunya
+│   │   ├── game.rs             Jeda otomatis saat ada aplikasi layar penuh
 │   │   ├── speaker.rs          Putar suara jawaban AI
 │   │   └── lib.rs              Titik masuk aplikasi Tauri
 │   ├── examples/

@@ -9,9 +9,10 @@ import { openUrl } from "@tauri-apps/plugin-opener";
 import { check } from "@tauri-apps/plugin-updater";
 import { relaunch } from "@tauri-apps/plugin-process";
 import { getVersion } from "@tauri-apps/api/app";
-import { BAHASA, BAHASA_TERJEMAHAN, BAWAAN as bawaan, EVENT_AVATAR, EVENT_PENGATURAN, muat, muatAvatar, simpan, simpanAvatar, terapkan } from "./pengaturan.js";
+import { BAHASA, BAHASA_TERJEMAHAN, BAWAAN as bawaan, EVENT_AVATAR, EVENT_PENGATURAN, labelBahasa, muat, muatAvatar, simpan, simpanAvatar, sudahDimulai, terapkan } from "./pengaturan.js";
 import { EVENT_PEMAKAIAN, jamReset, muatPemakaian, ringkas, totalToken } from "./pemakaian.js";
 import { pakaiPosisiAi } from "./posisiAi.js";
+import KartuKoreksi from "./KartuKoreksi.vue";
 import TeksAi from "./TeksAi.vue";
 
 const LEVEL = ["A1", "A2", "B1", "B2", "C1", "C2"];
@@ -50,7 +51,7 @@ const aktif = computed(() => ["memuat", "mendengarkan"].includes(status.value.ke
 const obrolan = computed(() => status.value.keadaan === "mendengarkan" && status.value.mode === "obrolan");
 const labelStatus = computed(() => {
   if (obrolan.value) return "Mode obrolan";
-  return { berhenti: "Berhenti", memuat: "Memuat model…", mendengarkan: "Siaga", error: "Error" }[status.value.keadaan];
+  return { berhenti: "Berhenti", memuat: "Memuat model…", mendengarkan: "Siaga", bisu: "Dibisukan", game: "Dijeda", error: "Error" }[status.value.keadaan];
 });
 const kataWake = computed(() => status.value.kata.filter((k) => k.jenis === "wake").map((k) => k.teks));
 const kataStop = computed(() => status.value.kata.filter((k) => k.jenis === "stop").map((k) => k.teks));
@@ -71,7 +72,7 @@ async function mulai() {
   emit(EVENT_PENGATURAN);
   await terapkan(pengaturan.value);
 }
-const berhenti = () => invoke("berhenti_mendengar");
+const aturBisu = (bisu) => invoke("atur_bisu", { bisu });
 const akhiri = () => invoke("akhiri_obrolan");
 
 function kembalikanBawaan() {
@@ -127,6 +128,28 @@ function tambahTerjemahan(teks) {
   b.terjemahan = b.terjemahan ? `${b.terjemahan} ${teks}` : teks;
   gulirPercakapan();
 }
+// ---- Koreksi (tersimpan di SQLite) ----
+const BATAS_KOREKSI = 100;
+const daftarKoreksi = ref([]);
+const errorKoreksi = ref("");
+function terimaKoreksi(daftar) {
+  daftarKoreksi.value = [...[...daftar].reverse(), ...daftarKoreksi.value].slice(0, BATAS_KOREKSI);
+  // Tempel ke ucapan pengguna yang terakhir, walaupun gilirannya sudah ditutup.
+  const b = [...percakapan.value].reverse().find((b) => b.peran === "pengguna");
+  if (b) b.koreksi = [...(b.koreksi ?? []), ...daftar];
+  gulirPercakapan();
+}
+async function hapusKoreksi(k) {
+  try {
+    if (k.id != null) await invoke("hapus_koreksi", { id: k.id });
+    daftarKoreksi.value = daftarKoreksi.value.filter((x) => x !== k);
+    errorKoreksi.value = "";
+  } catch (e) {
+    errorKoreksi.value = String(e);
+  }
+}
+const tanggal = (ms) => new Date(ms).toLocaleString("id-ID", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+
 function gulirPercakapan() {
   // Gulir ke bawah setelah tampilan diperbarui.
   requestAnimationFrame(() => elPercakapan.value?.scrollTo(0, elPercakapan.value.scrollHeight));
@@ -233,6 +256,7 @@ onMounted(async () => {
     await listen(EVENT_PENGATURAN, () => (pengaturan.value.bahasa = muat().bahasa)),
     await listen("gemini:transkrip", (e) => tambahTranskrip(e.payload.peran, e.payload.teks, e.payload.mulai)),
     await listen("gemini:terjemahan", (e) => tambahTerjemahan(e.payload.teks)),
+    await listen("gemini:koreksi", (e) => terimaKoreksi(e.payload)),
     await listen("gemini:giliran-selesai", (e) => {
       const ai = [...percakapan.value].reverse().find((b) => b.peran === "ai" && !b.selesai);
       if (ai) ai.akhir = e.payload.akhir;
@@ -244,6 +268,7 @@ onMounted(async () => {
       tutupGelembung();
     }),
   );
+  daftarKoreksi.value = await invoke("daftar_koreksi", { batas: BATAS_KOREKSI }).catch((e) => ((errorKoreksi.value = String(e)), []));
   daftarMic.value = await invoke("daftar_mikrofon").catch(() => []);
 });
 onUnmounted(() => lepas.forEach((f) => f()));
@@ -279,6 +304,14 @@ onUnmounted(() => lepas.forEach((f) => f()));
       </template>
       <template v-else-if="status.keadaan === 'error'">
         <p class="besar">Tidak bisa mendengarkan</p>
+      </template>
+      <template v-else-if="status.keadaan === 'bisu'">
+        <p class="besar">Mikrofon dibisukan</p>
+        <p class="kecil">Nyalakan lagi dari tombol di bawah, menu avatar, atau ikon di dekat jam.</p>
+      </template>
+      <template v-else-if="status.keadaan === 'game'">
+        <p class="besar">Dijeda</p>
+        <p class="kecil">Ada aplikasi layar penuh. Mendengarkan lagi otomatis setelah ditutup.</p>
       </template>
       <template v-else>
         <p class="besar">Tidak mendengarkan</p>
@@ -346,6 +379,7 @@ onUnmounted(() => lepas.forEach((f) => f()));
           <TeksAi v-if="b.peran === 'ai' && b.potongan.length" :potongan="b.potongan" :akhir="b.akhir" :posisi="posisi" />
           <template v-else-if="b.peran !== 'ai'">{{ b.teks.trim() }}</template>
           <small v-if="b.disela"> (disela)</small>
+          <KartuKoreksi v-for="(k, j) in b.koreksi" :key="j" :koreksi="k" class="koreksi-ucapan" />
           <template v-if="b.terjemahan && pengaturan.terjemahan">
             <TeksAi
               v-if="b.potongan.length"
@@ -358,6 +392,22 @@ onUnmounted(() => lepas.forEach((f) => f()));
           </template>
         </div>
       </div>
+    </section>
+
+    <section class="kartu">
+      <h2>Koreksi <small>({{ daftarKoreksi.length }}{{ daftarKoreksi.length >= BATAS_KOREKSI ? " terbaru" : "" }})</small></h2>
+      <p v-if="errorKoreksi" class="info salah">{{ errorKoreksi }}</p>
+      <p v-else-if="!daftarKoreksi.length" class="info">Belum ada. Kesalahan tata bahasa atau pilihan kata saat mengobrol akan dicatat di sini.</p>
+      <ul v-if="daftarKoreksi.length" class="daftar-koreksi">
+        <li v-for="(k, i) in daftarKoreksi" :key="k.id ?? `baru-${i}`">
+          <KartuKoreksi :koreksi="k">
+            <button class="hapus" title="Hapus koreksi ini" aria-label="Hapus koreksi ini" @click="hapusKoreksi(k)">
+              <svg viewBox="0 0 16 16"><path d="M4 4l8 8M12 4l-8 8" /></svg>
+            </button>
+          </KartuKoreksi>
+          <small>{{ tanggal(k.waktu) }} · {{ labelBahasa(k.bahasa) }} {{ k.level }}</small>
+        </li>
+      </ul>
     </section>
 
     <section class="kartu">
@@ -438,11 +488,20 @@ onUnmounted(() => lepas.forEach((f) => f()));
           <datalist id="daftar-suara"><option v-for="v in SUARA" :key="v" :value="v" /></datalist>
         </label>
       </div>
-      <label class="centang">
-        <input type="checkbox" v-model="pengaturan.pakai_speaker" />
-        Suara AI lewat speaker, bukan headphone
-        <small>(mic ditahan saat AI bicara supaya AI tidak mendengar dirinya sendiri; AI jadi tidak bisa dipotong)</small>
-      </label>
+      <div class="baris penuh">
+        <label>
+          Suara AI keluar lewat
+          <select v-model="pengaturan.keluaran">
+            <option value="otomatis">Otomatis{{ pengaturan.keluaran === "otomatis" && status.keluaran ? ` (terdeteksi: ${status.keluaran})` : "" }}</option>
+            <option value="speaker">Speaker</option>
+            <option value="headphone">Headphone</option>
+          </select>
+          <small>
+            Lewat speaker, mikrofon ditahan saat AI bicara supaya ucapannya tidak terpotong, jadi Anda tidak bisa menyela. Kalau headphone
+            terdeteksi sebagai speaker, pilih Headphone.
+          </small>
+        </label>
+      </div>
       <div class="avatar-atur">
         <img :src="avatar || '/logo.png'" alt="Avatar" class="pratinjau" />
         <div class="avatar-isi">
@@ -464,6 +523,16 @@ onUnmounted(() => lepas.forEach((f) => f()));
           <option v-for="b in BAHASA_TERJEMAHAN" :key="b.nama" :value="b.nama">{{ b.label }}</option>
         </datalist>
       </div>
+      <label class="centang">
+        <input type="checkbox" v-model="pengaturan.mode_game" />
+        Mode game: berhenti mendengarkan saat ada aplikasi layar penuh
+        <small>(termasuk video layar penuh; obrolan yang sedang berjalan tidak diputus)</small>
+      </label>
+      <label class="centang">
+        <input type="checkbox" v-model="pengaturan.koreksi" />
+        Catat dan tampilkan koreksi
+        <small>(tata bahasa dan pilihan kata; penjelasannya memakai bahasa terjemahan di atas)</small>
+      </label>
       <label>
         Model Gemini
         <input v-model="pengaturan.model" spellcheck="false" />
@@ -491,9 +560,11 @@ onUnmounted(() => lepas.forEach((f) => f()));
       </label>
       <div class="tombol">
         <button class="primer" :disabled="!statusKunci.ada" :title="statusKunci.ada ? '' : 'Isi API key Gemini dulu'" @click="mulai">
-          {{ aktif ? "Terapkan" : "Mulai" }}
+          {{ sudahDimulai(status.keadaan) ? "Terapkan" : "Mulai" }}
         </button>
-        <button v-if="aktif" @click="berhenti">Berhenti</button>
+        <button v-if="sudahDimulai(status.keadaan)" @click="aturBisu(status.keadaan !== 'bisu')">
+          {{ status.keadaan === "bisu" ? "Nyalakan mikrofon" : "Bisukan mikrofon" }}
+        </button>
         <button @click="kembalikanBawaan">Bawaan</button>
       </div>
     </section>
@@ -726,6 +797,46 @@ button.akhiri {
   font-style: italic;
   color: var(--redup);
 }
+.koreksi-ucapan {
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px solid var(--garis);
+  font-size: 13.5px;
+}
+.daftar-koreksi {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  max-height: 280px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+.daftar-koreksi li {
+  padding: 8px 0;
+  border-bottom: 1px solid var(--garis);
+}
+.daftar-koreksi li:last-child {
+  border-bottom: 0;
+}
+.hapus {
+  flex: none;
+  padding: 4px;
+  border: 0;
+  background: none;
+  color: var(--redup);
+  line-height: 0;
+}
+.hapus:hover {
+  color: var(--merah);
+}
+.hapus svg {
+  width: 14px;
+  height: 14px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+}
 .baris-terjemahan {
   display: flex;
   align-items: center;
@@ -792,6 +903,9 @@ input[type="number"] {
   white-space: nowrap;
   padding: 6px 12px;
 }
+.baris.penuh {
+  grid-template-columns: 1fr;
+}
 .baris {
   display: grid;
   grid-template-columns: 2fr 1fr 2fr;
@@ -810,10 +924,8 @@ input[type="text"] {
   color: var(--teks);
 }
 label.centang {
-  display: flex;
-  gap: 8px;
-  align-items: baseline;
-  flex-wrap: wrap;
+  position: relative;
+  padding-left: 24px;
 }
 .kecil {
   color: var(--redup);
@@ -912,5 +1024,12 @@ button.primer {
   background: var(--aksen);
   border-color: var(--aksen);
   color: #fff;
+}
+label.centang input[type="checkbox"] {
+  position: absolute;
+  left: 0;
+  top: 4px;
+  width: auto;
+  margin: 0;
 }
 </style>

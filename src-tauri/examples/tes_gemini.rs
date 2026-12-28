@@ -6,7 +6,7 @@
 //!   cargo run --example tes_gemini -- --wav file.wav       kirim audio WAV 16 kHz, cek transkrip
 //!
 //! Opsi: --model <nama> (default gemini-4-live), --suara <nama> (default Kore), --diam (tanpa log server),
-//!       --tanpa-terjemahan (tanpa tool terjemahan),
+//!       --tanpa-terjemahan (tanpa tool terjemahan), --tanpa-koreksi (tanpa tool koreksi),
 //!       --tunggu <detik> (setelah giliran terakhir tetap mendengarkan: cek apakah AI bicara sendiri lagi)
 
 use std::path::Path;
@@ -29,6 +29,7 @@ fn jalankan() -> Result<(), String> {
     let mut suara = "Kore".to_string();
     let mut verbose = true;
     let mut terjemahan: Option<String> = Some("Indonesian".into());
+    let mut koreksi: Option<String> = Some("Indonesian".into());
     let mut tunggu: u64 = 0;
     let mut args = std::env::args().skip(1);
     while let Some(a) = args.next() {
@@ -40,6 +41,7 @@ fn jalankan() -> Result<(), String> {
             "--suara" => suara = nilai()?,
             "--diam" => verbose = false,
             "--tanpa-terjemahan" => terjemahan = None,
+            "--tanpa-koreksi" => koreksi = None,
             "--tunggu" => tunggu = nilai()?.parse().map_err(|_| "--tunggu butuh angka detik")?,
             lain => return Err(format!("Opsi tidak dikenal: {lain}")),
         }
@@ -62,8 +64,9 @@ fn jalankan() -> Result<(), String> {
             api_key,
             model,
             suara,
-            instruksi: gemini::instruksi_tutor("English", "B1", terjemahan.as_deref()),
+            instruksi: gemini::instruksi_tutor("English", "B1", terjemahan.as_deref(), koreksi.as_deref()),
             terjemahan: terjemahan.clone(),
+            koreksi: koreksi.clone(),
             verbose,
         },
         spk.antrean.clone(),
@@ -82,9 +85,10 @@ fn jalankan() -> Result<(), String> {
     let mut transkrip_pengguna = String::new();
     let mut transkrip_ai = String::new();
     let mut audio_pertama: Option<Duration> = None;
-    let batas = Instant::now() + Duration::from_secs(60);
+    let mut batas = Instant::now() + Duration::from_secs(60); // per giliran
     let mut batas_tunggu: Option<Instant> = None;
     let mut giliran_tambahan = 0;
+    let mut akhir_lalu = 0.0;
     loop {
         if let Some(b) = batas_tunggu {
             if Instant::now() > b {
@@ -102,14 +106,23 @@ fn jalankan() -> Result<(), String> {
             Ok(Kabar::TranskripPengguna(t)) => transkrip_pengguna.push_str(&t),
             Ok(Kabar::TranskripAi(t, _)) => transkrip_ai.push_str(&t),
             Ok(Kabar::Terjemahan(t)) => println!("Terjemahan: {t}"),
+            Ok(Kabar::Koreksi(daftar)) => {
+                for k in daftar {
+                    println!(">>> Koreksi: \"{}\" -> \"{}\" ({})", k.salah, k.benar, k.alasan);
+                }
+            }
             Ok(Kabar::Akhiri) => println!(">>> AI memanggil akhiri_obrolan"),
             Ok(Kabar::Disela) => println!("(disela)"),
             Ok(Kabar::Pemakaian { masuk, keluar }) => println!("Token giliran ini: masuk {masuk}, keluar {keluar}"),
-            Ok(Kabar::GiliranSelesai(_)) => match sisa_teks.next() {
+            Ok(Kabar::GiliranSelesai(akhir)) => {
+                println!("Suara giliran ini: {:.1} detik", akhir - akhir_lalu);
+                akhir_lalu = akhir;
+                match sisa_teks.next() {
                 // Beberapa --teks: kirim berikutnya setelah AI selesai menjawab (untuk tes beberapa giliran).
                 Some(t) if wav.is_none() => {
                     println!("Kirim teks: \"{t}\"");
                     transkrip_ai.push_str(" | ");
+                    batas = Instant::now() + Duration::from_secs(60);
                     sesi.kirim_teks(&t);
                 }
                 _ if tunggu > 0 => {
@@ -123,7 +136,8 @@ fn jalankan() -> Result<(), String> {
                     transkrip_ai.push_str(" | ");
                 }
                 _ => break,
-            },
+                }
+            }
             Ok(Kabar::Selesai(err)) => return Err(err.unwrap_or("Sesi ditutup sebelum menjawab".into())),
             Err(_) => {}
         }

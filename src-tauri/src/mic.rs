@@ -116,8 +116,13 @@ where
                 }
             },
             move |err| {
-                errors.fetch_add(1, Ordering::Relaxed);
-                eprintln!("[mic] error stream: {err}");
+                let n = errors.fetch_add(1, Ordering::Relaxed) + 1;
+                if err.kind() != cpal::ErrorKind::Xrun {
+                    eprintln!("[mic] error stream: {err}");
+                } else if n == 1 || n % 50 == 0 {
+                    // Potongan audio terlewat karena komputer sibuk. Tidak fatal, jadi log-nya dijarangkan.
+                    eprintln!("[mic] audio sempat terlewat, total {n} kali (komputer sibuk)");
+                }
             },
             None,
         )

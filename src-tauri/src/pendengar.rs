@@ -15,7 +15,8 @@
 //! - `wakeword:level`   — tingkat suara mic, 10 kali per detik
 //! - `wakeword:deteksi` — wake word terdeteksi (obrolan dimulai)
 //! - `obrolan:selesai`  — obrolan berakhir, beserta alasannya
-//! - `gemini:status`, `gemini:transkrip`, `gemini:giliran-selesai`, `gemini:disela` — sesi Gemini
+//! - `gemini:status`, `gemini:transkrip`, `gemini:giliran-selesai`, `gemini:disela`, `gemini:terjemahan`,
+//!   `gemini:koreksi` — sesi Gemini
 //!
 //! Catatan Rust: mikrofon (`cpal::Stream`) tidak boleh pindah thread, jadi mic dan detektor
 //! dibuat di dalam thread pendengar itu sendiri. Thread utama hanya menyimpan "tombol"
@@ -68,13 +69,17 @@ pub struct Pengaturan {
     pub bahasa: String,
     /// Level CEFR (A1–C2).
     pub level: String,
-    /// true = suara AI keluar dari speaker (bukan headphone). Mic ditahan selama AI bicara supaya
-    /// AI tidak mendengar suaranya sendiri; akibatnya AI tidak bisa dipotong.
-    pub pakai_speaker: bool,
+    /// "speaker" | "headphone" | lainnya = otomatis (dari jenis perangkat menurut Windows).
+    /// Speaker: mic ditahan selama AI bicara supaya AI tidak mendengar suaranya sendiri; akibatnya AI tidak bisa dipotong.
+    pub keluaran: String,
     /// Tampilkan terjemahan ucapan AI.
     pub terjemahan: bool,
     /// Bahasa terjemahan, dalam bahasa Inggris (misalnya "Indonesian").
     pub bahasa_terjemahan: String,
+    /// Tampilkan dan catat koreksi untuk kesalahan pengguna.
+    pub koreksi: bool,
+    /// Berhenti mendengarkan selama ada game (aplikasi layar penuh).
+    pub mode_game: bool,
 }
 
 impl Default for Pengaturan {
@@ -90,9 +95,11 @@ impl Default for Pengaturan {
             suara: "Kore".into(),
             bahasa: "English".into(),
             level: "B1".into(),
-            pakai_speaker: false,
+            keluaran: "otomatis".into(),
             terjemahan: true,
             bahasa_terjemahan: "Indonesian".into(),
+            koreksi: true,
+            mode_game: true,
         }
     }
 }
@@ -107,12 +114,14 @@ pub struct KataInfo {
 
 #[derive(Clone, Debug, Serialize)]
 pub struct Status {
-    /// "berhenti" | "memuat" | "mendengarkan" | "error"
+    /// "berhenti" | "memuat" | "mendengarkan" | "bisu" (dibisukan pengguna) | "game" (dijeda, ada layar penuh) | "error"
     pub keadaan: String,
     /// "siaga" | "obrolan" (hanya bermakna saat keadaan = "mendengarkan")
     pub mode: String,
     pub pesan: String,
     pub mic: String,
+    /// "speaker" | "headphone": hasil akhir pengaturan `keluaran`. Kosong kalau tidak mendengarkan.
+    pub keluaran: String,
     pub kata: Vec<KataInfo>,
     pub diam_detik: u32,
 }
@@ -124,6 +133,7 @@ impl Default for Status {
             mode: "siaga".into(),
             pesan: String::new(),
             mic: String::new(),
+            keluaran: String::new(),
             kata: Vec::new(),
             diam_detik: 0,
         }
@@ -206,6 +216,12 @@ pub struct Pendengar {
     status: Mutex<Status>,
     /// Diisi tampilan: true kalau batas token harian sudah tercapai. Wake word lalu tidak membuka sesi Gemini.
     kuota_habis: AtomicBool,
+    /// Pengaturan terakhir dari tampilan. None = belum pernah dimulai, atau dihentikan (API key dihapus).
+    pengaturan: Mutex<Option<Pengaturan>>,
+    /// Dibisukan pengguna (menu tray atau avatar).
+    bisu: AtomicBool,
+    /// Ada aplikasi layar penuh (diisi `game::pantau`).
+    game: AtomicBool,
 }
 
 #[derive(Default)]
@@ -216,8 +232,61 @@ struct Worker {
 }
 
 impl Pendengar {
-    /// Mulai (atau mulai ulang dengan pengaturan baru). Tidak memblokir: model dimuat di thread lain.
-    pub fn mulai(&self, app: AppHandle, pengaturan: Pengaturan) {
+    /// Mulai (atau mulai ulang dengan pengaturan baru). Kalau sedang dibisukan atau dijeda, pengaturannya disimpan
+    /// dan dipakai nanti.
+    pub fn mulai(&self, app: &AppHandle, pengaturan: Pengaturan) {
+        *self.pengaturan.lock().unwrap() = Some(pengaturan);
+        self.mulai_ulang(app);
+    }
+
+    /// Berhenti sampai `mulai` dipanggil lagi.
+    pub fn berhenti(&self, app: &AppHandle) {
+        *self.pengaturan.lock().unwrap() = None;
+        self.mulai_ulang(app);
+    }
+
+    pub fn bisu(&self) -> bool {
+        self.bisu.load(Ordering::Relaxed)
+    }
+
+    /// Bisukan / nyalakan lagi. Saat bisu mikrofon benar-benar dilepas, bukan hanya diabaikan.
+    pub fn atur_bisu(&self, app: &AppHandle, bisu: bool) {
+        if self.bisu.swap(bisu, Ordering::Relaxed) != bisu {
+            self.mulai_ulang(app);
+        }
+    }
+
+    /// Dipanggil berkala oleh `game::pantau`.
+    pub fn atur_game(&self, app: &AppHandle, ada: bool) {
+        // Obrolan yang sedang berjalan tidak diputus; dijeda setelah selesai.
+        if ada && self.status.lock().unwrap().mode == "obrolan" {
+            return;
+        }
+        if self.game.swap(ada, Ordering::Relaxed) == ada {
+            return;
+        }
+        // Mulai ulang hanya kalau memang berpengaruh.
+        let dipakai = self.pengaturan.lock().unwrap().as_ref().is_some_and(|p| p.mode_game);
+        if dipakai && !self.bisu() {
+            self.mulai_ulang(app);
+        }
+    }
+
+    /// Alasan pendengar tidak boleh membuka mikrofon sekarang.
+    fn tahanan(&self, p: &Pengaturan) -> Option<&'static str> {
+        if self.bisu() {
+            Some("bisu")
+        } else if p.mode_game && self.game.load(Ordering::Relaxed) {
+            Some("game")
+        } else {
+            None
+        }
+    }
+
+    /// Hentikan pendengar yang berjalan, lalu masuk ke keadaan yang sesuai dengan pengaturan, bisu, dan mode game.
+    /// Tidak memblokir: semuanya terjadi di thread baru.
+    fn mulai_ulang(&self, app: &AppHandle) {
+        let app = app.clone();
         let mut w = self.worker.lock().unwrap();
         if let Some(stop) = w.stop.take() {
             stop.store(true, Ordering::Relaxed);
@@ -231,18 +300,22 @@ impl Pendengar {
             if let Some(h) = lama {
                 let _ = h.join();
             }
-            jalankan(&app, &pengaturan, &stop_t, &akhiri_t);
+            if stop_t.load(Ordering::Relaxed) {
+                return; // sudah ada permintaan yang lebih baru
+            }
+            let pendengar = app.state::<Pendengar>();
+            let pengaturan = pendengar.pengaturan.lock().unwrap().clone();
+            match pengaturan {
+                None => set_status(&app, &status("berhenti", "")),
+                Some(p) => match pendengar.tahanan(&p) {
+                    Some(alasan) => set_status(&app, &status(alasan, "")),
+                    None => jalankan(&app, &p, &stop_t, &akhiri_t),
+                },
+            }
         });
         w.stop = Some(stop);
         w.akhiri = Some(akhiri);
         w.handle = Some(handle);
-    }
-
-    /// Minta berhenti. Thread selesai sendiri dalam ±0,2 detik.
-    pub fn berhenti(&self) {
-        if let Some(stop) = &self.worker.lock().unwrap().stop {
-            stop.store(true, Ordering::Relaxed);
-        }
     }
 
     /// Akhiri obrolan yang sedang berjalan (kembali ke siaga).
@@ -265,6 +338,7 @@ fn set_status(app: &AppHandle, status: &Status) {
     println!("[pendengar] {} {} {}", status.keadaan, status.mode, status.pesan);
     *app.state::<Pendengar>().status.lock().unwrap() = status.clone();
     let _ = app.emit("wakeword:status", status.clone());
+    crate::tray::perbarui(app, status);
 }
 
 fn status(keadaan: &str, pesan: impl Into<String>) -> Status {
@@ -284,9 +358,9 @@ fn rapikan(kata: &[String]) -> Vec<String> {
 }
 
 fn jalankan(app: &AppHandle, pengaturan: &Pengaturan, stop: &AtomicBool, akhiri: &AtomicBool) {
-    match dengarkan(app, pengaturan, stop, akhiri) {
-        Ok(()) => set_status(app, &status("berhenti", "")),
-        Err(e) => set_status(app, &status("error", e)),
+    // Ok = diminta berhenti; thread penggantinya (`mulai_ulang`) yang mengatur status berikutnya.
+    if let Err(e) = dengarkan(app, pengaturan, stop, akhiri) {
+        set_status(app, &status("error", e));
     }
 }
 
@@ -319,12 +393,19 @@ fn dengarkan(app: &AppHandle, pengaturan: &Pengaturan, stop: &AtomicBool, akhiri
     let m = mic::start(pengaturan.mic.as_deref().map(str::trim).filter(|m| !m.is_empty()), tx)?;
     let spk = speaker::start()?;
     let antrean = spk.antrean.clone();
+    let pakai_speaker = match pengaturan.keluaran.as_str() {
+        "speaker" => true,
+        "headphone" => false,
+        _ => !spk.di_telinga,
+    };
+    println!("[pendengar] keluaran: {} -> {}", spk.device_name, if pakai_speaker { "speaker, mic ditahan saat AI bicara" } else { "headphone" });
 
     let mut st = Status {
         keadaan: "mendengarkan".into(),
         mode: "siaga".into(),
         pesan: format!("Model: {}", model_dir.display()),
         mic: format!("{} ({} Hz, {} kanal)", m.device_name, m.input_rate, m.channels),
+        keluaran: if pakai_speaker { "speaker" } else { "headphone" }.into(),
         kata: ww
             .keywords
             .iter()
@@ -339,7 +420,13 @@ fn dengarkan(app: &AppHandle, pengaturan: &Pengaturan, stop: &AtomicBool, akhiri
     set_status(app, &st);
 
     let terjemahan = pengaturan.terjemahan.then(|| pengaturan.bahasa_terjemahan.trim().to_string()).filter(|t| !t.is_empty());
+    // Penjelasan koreksi memakai bahasa terjemahan (bahasa yang dipahami pengguna), walaupun terjemahannya sendiri dimatikan.
+    let koreksi = pengaturan.koreksi.then(|| match pengaturan.bahasa_terjemahan.trim() {
+        "" => "Indonesian".to_string(),
+        b => b.to_string(),
+    });
     let mut obrolan_mulai: Option<Instant> = None;
+    let mut sesi_ms: u64 = 0; // waktu mulai obrolan, dicatat bersama koreksi
     // AI memanggil `akhiri_obrolan`: tunggu sampai pamitannya selesai diucapkan, baru obrolan ditutup.
     let mut akhiri_ai: Option<Instant> = None;
     let mut akhiri_ai_giliran_selesai = false;
@@ -384,7 +471,7 @@ fn dengarkan(app: &AppHandle, pengaturan: &Pengaturan, stop: &AtomicBool, akhiri
 
         // Mode speaker: selama AI bersuara (plus sedikit ekor), mic dianggap hanya menangkap suara AI.
         let ai_bunyi = antrean.sedang_bunyi(EKOR_SUARA_AI);
-        let mic_ditahan = pengaturan.pakai_speaker && ai_bunyi;
+        let mic_ditahan = pakai_speaker && ai_bunyi;
 
         if let Some(kata) = ww.process(&chunk) {
             match obrolan_mulai {
@@ -406,6 +493,7 @@ fn dengarkan(app: &AppHandle, pengaturan: &Pengaturan, stop: &AtomicBool, akhiri
                     println!("[pendengar] wake word: {kata}");
                     let _ = app.emit("wakeword:deteksi", Deteksi { kata, waktu: sekarang_ms() });
                     obrolan_mulai = Some(Instant::now());
+                    sesi_ms = sekarang_ms();
                     akhiri_ai = None;
                     terakhir_bicara = Instant::now();
                     akhiri.store(false, Ordering::Relaxed);
@@ -417,8 +505,9 @@ fn dengarkan(app: &AppHandle, pengaturan: &Pengaturan, stop: &AtomicBool, akhiri
                             api_key: crate::kunci::baca(app),
                             model: pengaturan.model.trim().to_string(),
                             suara: pengaturan.suara.trim().to_string(),
-                            instruksi: gemini::instruksi_tutor(pengaturan.bahasa.trim(), pengaturan.level.trim(), terjemahan.as_deref()),
+                            instruksi: gemini::instruksi_tutor(pengaturan.bahasa.trim(), pengaturan.level.trim(), terjemahan.as_deref(), koreksi.as_deref()),
                             terjemahan: terjemahan.clone(),
+                            koreksi: koreksi.clone(),
                             verbose: false,
                         },
                         antrean.clone(),
@@ -462,6 +551,11 @@ fn dengarkan(app: &AppHandle, pengaturan: &Pengaturan, stop: &AtomicBool, akhiri
                     Kabar::Terjemahan(teks) => {
                         let _ = app.emit("gemini:terjemahan", Terjemahan { teks });
                     }
+                    Kabar::Koreksi(daftar) => {
+                        let tersimpan =
+                            crate::simpanan::simpan(app, sekarang_ms(), sesi_ms, pengaturan.bahasa.trim(), pengaturan.level.trim(), daftar);
+                        let _ = app.emit("gemini:koreksi", tersimpan);
+                    }
                     Kabar::Pemakaian { masuk, keluar } => {
                         let _ = app.emit("gemini:pemakaian", Pemakaian { masuk, keluar });
                     }
@@ -477,6 +571,7 @@ fn dengarkan(app: &AppHandle, pengaturan: &Pengaturan, stop: &AtomicBool, akhiri
                         let _ = app.emit("gemini:giliran-selesai", GiliranSelesai { akhir });
                     }
                     Kabar::Disela => {
+                        println!("[gemini] ucapan AI dihentikan: Gemini mendengar suara dari mikrofon");
                         let _ = app.emit("gemini:disela", ());
                     }
                     Kabar::Selesai(err) => {
@@ -541,6 +636,10 @@ fn dengarkan(app: &AppHandle, pengaturan: &Pengaturan, stop: &AtomicBool, akhiri
                 }
             }
         }
+    }
+    // Dihentikan di tengah obrolan (dibisukan, atau pengaturan diganti): kabari tampilan bahwa obrolannya selesai.
+    if let Some(mulai) = obrolan_mulai {
+        selesai(&mut st, &mut sesi, mulai, "manual", String::new(), String::new());
     }
     Ok(())
 }
