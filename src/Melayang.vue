@@ -501,7 +501,7 @@ onUnmounted(() => {
       @pointermove="avatarGerak"
       @pointerup="avatarLepas"
     >
-      <img :src="avatar || '/logo.png'" alt="" />
+      <img :src="avatar || '/logo.svg'" alt="" />
       <span v-if="keadaanAvatar === 'bisu'" class="lencana"><Ikon nama="mik-mati" /></span>
       <span v-else-if="keadaanAvatar === 'game'" class="lencana"><Ikon nama="jeda" /></span>
       <span v-else class="titik"></span>

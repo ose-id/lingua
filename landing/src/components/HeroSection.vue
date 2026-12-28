@@ -1,7 +1,7 @@
 <script setup>
 import AppIcon from "./AppIcon.vue";
 
-const logoUrl = `${import.meta.env.BASE_URL}logo.png`;
+const logoUrl = `${import.meta.env.BASE_URL}logo.svg`;
 
 const headlineWords = [
   { text: "Learn", muted: false },

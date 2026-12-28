@@ -1,6 +1,6 @@
 @import "tailwindcss";
 
-/* Warna diambil dari logo.png: arang #282830 dan putih. Variasi keabuan dari arang yang sama. */
+/* Warna dasar: arang #282830 dan putih, dengan variasi keabuan dari arang yang sama. */
 @theme {
   --color-arang: #282830;
   --color-arang-dalam: #1c1c22;

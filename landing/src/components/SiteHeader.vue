@@ -1,5 +1,5 @@
 <script setup>
-const logoUrl = `${import.meta.env.BASE_URL}logo.png`;
+const logoUrl = `${import.meta.env.BASE_URL}logo.svg`;
 
 const links = [
   { label: "Features", href: "#features" },

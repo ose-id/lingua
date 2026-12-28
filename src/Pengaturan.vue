@@ -503,7 +503,7 @@ onUnmounted(() => lepas.forEach((f) => f()));
         </label>
       </div>
       <div class="avatar-atur">
-        <img :src="avatar || '/logo.png'" alt="Avatar" class="pratinjau" />
+        <img :src="avatar || '/logo.svg'" alt="Avatar" class="pratinjau" />
         <div class="avatar-isi">
           <span class="judul-kecil">Gambar avatar <small>(PNG/JPG, dipotong bulat)</small></span>
           <div class="baris-file">
