@@ -247,7 +247,7 @@ const gelembung = computed(() => {
   if (pesan.value) return pesan.value;
   // Tanpa API key aplikasi tidak bisa dipakai: peringatan ini tidak hilang sampai kunci diisi.
   if (!adaKunci.value)
-    return { teks: "⚠ Isi API key Gemini dulu sebelum aplikasi bisa dipakai. Klik di sini untuk membuka Pengaturan.", jenis: "peringatan" };
+    return { teks: "Isi API key Gemini dulu sebelum aplikasi bisa dipakai. Klik di sini untuk membuka Pengaturan.", jenis: "peringatan" };
   if (keadaanAvatar.value === "menyambung") return { teks: "Menyambung…", jenis: "info" };
   return null;
 });
@@ -354,7 +354,8 @@ function saatDigeser(pos) {
 // Pengaturan tampil sebagai panel di samping avatar (bukan jendela baru). Tetap terpasang (v-show) supaya transkrip
 // dan riwayat tidak hilang saat panel ditutup.
 const panelBuka = ref(false);
-const tinggiPanel = Math.max(320, Math.min(660, window.screen.availHeight - 60));
+// Tingginya tetap, supaya jendela tidak melompat setiap ganti tab.
+const tinggiPanel = Math.max(320, Math.min(600, window.screen.availHeight - 60));
 const bukaPengaturan = () => (panelBuka.value = true);
 
 async function bukaMenu() {
@@ -611,7 +612,7 @@ onUnmounted(() => {
       </div>
     </Transition>
     </div>
-    <div v-show="panelBuka" class="panel" :style="{ maxHeight: tinggiPanel + 'px' }">
+    <div v-show="panelBuka" class="panel" :style="{ height: tinggiPanel + 'px' }">
       <button class="tutup-panel" title="Tutup" @click="panelBuka = false">✕</button>
       <Pengaturan />
     </div>
@@ -653,7 +654,7 @@ body {
   position: relative;
   width: 440px;
   margin-top: 10px;
-  overflow-y: auto;
+  overflow: hidden; /* yang bergulir hanya isi tab di Pengaturan.vue */
   border-radius: 12px;
   background: var(--latar);
   box-shadow: 0 4px 16px rgb(0 0 0 / 0.4);
@@ -661,11 +662,10 @@ body {
   scrollbar-width: thin;
 }
 .tutup-panel {
-  position: sticky;
-  top: 6px;
-  float: right;
+  position: absolute;
+  top: 10px;
+  right: 10px;
   z-index: 5;
-  margin: 6px 6px 0 0;
   width: 28px;
   height: 28px;
   padding: 0;

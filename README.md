@@ -97,20 +97,21 @@ Aplikasi langsung masuk mode **siaga** dan mendengarkan wake word (default **"HE
    obrolan ditutup. Bisa juga dengan kata stop cadangan (default **"STOP"**, dideteksi lokal), diam selama waktu yang diatur
    (default 15 detik), atau klik **Akhiri obrolan**. Bunyi "dong" turun, lalu aplikasi kembali ke siaga.
 
-Bagian lain di jendela **Pengaturan**:
+Panel **Pengaturan** dibagi jadi lima tab:
 
-- **Pemakaian token** hari ini (masuk, keluar, jumlah sesi, sesi yang sedang berjalan) dan **batas token harian**.
-  Kalau batas tercapai, obrolan dihentikan dan wake word ditolak sampai kuota direset (tengah malam waktu Pasifik,
+- **Obrolan:** status, meteran suara, tombol mulai/akhiri/bisukan, transkrip percakapan, dan **Riwayat** (kapan obrolan
+  dimulai dan selesai, beserta alasannya). Garis kuning tipis di meteran adalah batas "dianggap bicara" (derau latar + 10 dB);
+  selama suara melewati garis itu, hitungan diam diulang dari nol. **overrun** muncul kalau audio mic sempat terputus karena CPU sibuk.
+- **Koreksi:** daftar koreksi yang tersimpan.
+- **Belajar:** bahasa, level, terjemahan, dan pencatatan koreksi.
+- **Suara:** mikrofon, keluaran suara, suara AI, wake word, dan durasi diam. Ambang, skor, dan kata stop cadangan ada di
+  **Lanjutan**, bersama token hasil pecahan tiap kata supaya mudah memilih kata.
+- **Aplikasi:** API key, pembaruan, pemakaian token dan **batas token harian**, gambar avatar, mode game, dan model Gemini.
+  Kalau batas token tercapai, obrolan dihentikan dan wake word ditolak sampai kuota direset (tengah malam waktu Pasifik,
   ±15.00 WIB). Setiap giliran, seluruh riwayat obrolan dihitung ulang, jadi obrolan panjang makin boros.
 
-- **Meteran suara** bergerak mengikuti suara mic. Garis kuning tipis adalah batas "dianggap bicara"
-  (derau latar + 10 dB). Selama suara melewati garis itu, hitungan diam diulang dari nol.
-- **Riwayat** mencatat kapan obrolan dimulai dan selesai, beserta alasannya.
-- **Pengaturan:** wake word dan kata stop (satu per baris), durasi diam, ambang, skor, dan mikrofon. Klik **Terapkan**
-  untuk memakai pengaturan baru. Token hasil pecahan tiap kata ditampilkan supaya mudah memilih kata.
-  Pengaturan tersimpan di jendela (localStorage).
-- Kalau bunyi belum aktif, klik sekali di jendela (aturan autoplay WebView2).
-- **overrun** muncul kalau audio mic sempat terputus karena CPU sibuk. Kalau angkanya sering naik saat main game, catat.
+Perubahan di Belajar, Suara, dan Aplikasi baru berlaku setelah klik **Terapkan** di bagian bawah panel; di sana juga
+terlihat kalau masih ada perubahan yang belum diterapkan. Batas token, API key, dan gambar avatar langsung tersimpan.
 
 Tips memilih kata: pakai kata bahasa Inggris yang dikenal model. Kata yang dipecah jadi huruf per huruf
 (misalnya `TUTOR` → `▁T U T OR`) sulit dikenali. Contoh yang terpecah rapi: `HELLO FRIEND` → `▁HE LL O ▁FRIEND`.
@@ -179,18 +180,18 @@ Folder `target/` bisa membengkak hingga beberapa GB, jadi sesekali jalankan `car
 1. Salin installer `...-setup.exe` ke komputer itu, lalu jalankan. Windows SmartScreen mungkin memperingatkan karena
    installer tidak ditandatangani: klik **More info → Run anyway**.
 2. Buka aplikasinya. Selama API key belum diisi, aplikasi **tidak bisa dipakai**: mic tidak dibuka, avatar abu-abu
-   dengan peringatan kuning, dan panel Pengaturan terbuka sendiri dengan kartu **API key Gemini** di paling atas.
+   dengan peringatan kuning, dan panel Pengaturan terbuka sendiri di tab **Aplikasi**, pada kartu **API key Gemini**.
 3. Di kartu itu klik link **Google AI Studio**, buat API key dengan akun Google sendiri, salin, tempel, lalu klik
    **Simpan**. Aplikasi langsung mulai mendengarkan.
 4. Ucapkan wake word (default "HELLO FRIEND") dan mulai mengobrol.
 
 API key disimpan sebagai teks di `%APPDATA%\com.tutorbahasa.desktop\gemini_api_key`, hanya untuk akun Windows itu, dan
-tidak pernah ditampilkan lagi oleh aplikasi. Untuk menghapusnya: Pengaturan → **Hapus dari komputer ini**.
+tidak pernah ditampilkan lagi oleh aplikasi. Untuk menghapusnya: Pengaturan → Aplikasi → **Hapus dari komputer ini**.
 Pemakaian token dihitung ke kuota akun Google pemilik kunci. Installer tidak pernah berisi API key.
 
 ## Rilis dan pembaruan otomatis
 
-Aplikasi memeriksa pembaruan dari `latest.json` di release terbaru GitHub (tombol **Periksa pembaruan** di Pengaturan).
+Aplikasi memeriksa pembaruan dari `latest.json` di release terbaru GitHub (tombol **Periksa pembaruan** di Pengaturan → Aplikasi).
 Paket pembaruan ditandatangani dengan **kunci updater** (gratis, berbeda dari sertifikat Windows).
 
 **Kunci privat** ada di `%USERPROFILE%\.tauri\tutor-bahasa.key`. JANGAN dikomit atau dibagikan. Kalau hilang, pemakai
@@ -230,7 +231,7 @@ https://lingua.ose.web.id/ (`base: "/"` di `landing/vite.config.js`).
 ```
 tutor-bahasa/
 ├── src/Melayang.vue            Jendela avatar melayang
-├── src/Pengaturan.vue          Jendela pengaturan
+├── src/Pengaturan.vue          Panel pengaturan (lima tab)
 ├── src/pengaturan.js           Pengaturan bersama kedua jendela
 ├── src/pemakaian.js            Hitungan token harian
 ├── src/TeksAi.vue              Teks AI dengan sorotan kata yang sedang diucapkan

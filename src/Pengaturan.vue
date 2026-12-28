@@ -1,5 +1,5 @@
 <script setup>
-import { computed, onMounted, onUnmounted, ref } from "vue";
+import { computed, nextTick, onMounted, onUnmounted, ref, shallowRef } from "vue";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 
@@ -12,6 +12,7 @@ import { getVersion } from "@tauri-apps/api/app";
 import { BAHASA, BAHASA_TERJEMAHAN, BAWAAN as bawaan, EVENT_AVATAR, EVENT_PENGATURAN, labelBahasa, muat, muatAvatar, simpan, simpanAvatar, sudahDimulai, terapkan } from "./pengaturan.js";
 import { EVENT_PEMAKAIAN, jamReset, muatPemakaian, ringkas, totalToken } from "./pemakaian.js";
 import { pakaiPosisiAi } from "./posisiAi.js";
+import Ikon from "./Ikon.vue";
 import KartuKoreksi from "./KartuKoreksi.vue";
 import TeksAi from "./TeksAi.vue";
 
@@ -23,6 +24,46 @@ const avatar = ref(muatAvatar());
 const kataTeks = ref(pengaturan.value.kata.join("\n"));
 const stopTeks = ref(pengaturan.value.kata_stop.join("\n"));
 const daftarMic = ref([]);
+
+// ---- Tab ----
+const TAB = [
+  { id: "obrolan", label: "Obrolan", ikon: "terjemahan" },
+  { id: "koreksi", label: "Koreksi", ikon: "koreksi" },
+  { id: "belajar", label: "Belajar", ikon: "bahasa" },
+  { id: "suara", label: "Suara", ikon: "mik" },
+  { id: "aplikasi", label: "Aplikasi", ikon: "pengaturan" },
+];
+const TAB_PENGATURAN = ["belajar", "suara", "aplikasi"];
+const tab = ref("obrolan");
+const elIsi = ref(null);
+async function bukaTab(id) {
+  tab.value = id;
+  await nextTick();
+  elIsi.value?.scrollTo(0, 0);
+  if (id === "obrolan") gulirPercakapan(); // tidak bisa digulir selama tab-nya tersembunyi
+}
+function pindahTab(e) {
+  const langkah = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
+  if (!langkah) return;
+  const i = TAB.findIndex((t) => t.id === tab.value);
+  bukaTab(TAB[(i + langkah + TAB.length) % TAB.length].id);
+  document.getElementById(`tab-${tab.value}`)?.focus();
+}
+
+// ---- Perubahan yang belum diterapkan ----
+// `tersimpan` = isi localStorage. Batas token tidak dihitung karena langsung disimpan sendiri.
+const tersimpan = ref(muat());
+const sama = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+const berubah = computed(() => {
+  const form = { ...pengaturan.value, kata: baris(kataTeks.value), kata_stop: baris(stopTeks.value) };
+  return Object.keys(bawaan).some((k) => k !== "batas_token_harian" && !sama(form[k], tersimpan.value[k]));
+});
+/** Ambil nilai yang diubah dari tempat lain (menu avatar) tanpa menimpa isian yang belum diterapkan. */
+function samakan() {
+  const baru = muat();
+  for (const k in baru) if (!sama(baru[k], tersimpan.value[k])) pengaturan.value[k] = baru[k];
+  tersimpan.value = baru;
+}
 
 // ---- Pemakaian token (dicatat oleh jendela melayang) ----
 const pemakaian = ref(muatPemakaian());
@@ -68,7 +109,9 @@ async function mulai() {
     kata: kata.length ? kata : bawaan.kata,
     kata_stop: baris(stopTeks.value),
   };
+  kataTeks.value = pengaturan.value.kata.join("\n");
   simpan(pengaturan.value);
+  tersimpan.value = muat();
   emit(EVENT_PENGATURAN);
   await terapkan(pengaturan.value);
 }
@@ -76,7 +119,8 @@ const aturBisu = (bisu) => invoke("atur_bisu", { bisu });
 const akhiri = () => invoke("akhiri_obrolan");
 
 function kembalikanBawaan() {
-  pengaturan.value = { ...bawaan };
+  // Batas token langsung tersimpan saat diubah, jadi tidak ikut dikembalikan di sini.
+  pengaturan.value = { ...bawaan, batas_token_harian: pengaturan.value.batas_token_harian };
   kataTeks.value = bawaan.kata.join("\n");
   stopTeks.value = bawaan.kata_stop.join("\n");
 }
@@ -166,7 +210,8 @@ const lepas = [];
 // ---- Pembaruan aplikasi ----
 // Pemeriksaan hanya saat tombol ditekan. Paket update ditandatangani; yang tidak cocok ditolak oleh plugin.
 const versiAplikasi = ref("");
-const pembaruan = ref(null);
+// Harus shallowRef: ref() membungkus objek Update dengan Proxy, dan data privatnya (rid) jadi tidak terbaca saat dipasang.
+const pembaruan = shallowRef(null);
 const statusPembaruan = ref("");
 const sibukPembaruan = ref(false);
 async function cekPembaruan() {
@@ -228,8 +273,12 @@ onMounted(async () => {
   // Status dulu, baru dengarkan event (event sebelum tampilan siap bisa terlewat).
   status.value = await invoke("status_pendengar");
   statusKunci.value = await invoke("status_api_key");
+  if (!statusKunci.value.ada) bukaTab("aplikasi"); // langsung ke kartu API key
   lepas.push(
-    await listen("api-key:berubah", (e) => (statusKunci.value = e.payload)),
+    await listen("api-key:berubah", (e) => {
+      statusKunci.value = e.payload;
+      if (!e.payload.ada) bukaTab("aplikasi");
+    }),
     await listen("wakeword:status", (e) => (status.value = e.payload)),
     await listen("wakeword:level", (e) => {
       level.value = e.payload;
@@ -252,8 +301,8 @@ onMounted(async () => {
     }),
     await listen("gemini:pemakaian", (e) => (tokenSesi.value += e.payload.masuk + e.payload.keluar)),
     await listen(EVENT_PEMAKAIAN, () => (pemakaian.value = muatPemakaian())),
-    // Bahasa bisa diganti dari menu avatar.
-    await listen(EVENT_PENGATURAN, () => (pengaturan.value.bahasa = muat().bahasa)),
+    // Bahasa dan terjemahan bisa diganti dari menu avatar.
+    await listen(EVENT_PENGATURAN, samakan),
     await listen("gemini:transkrip", (e) => tambahTranskrip(e.payload.peran, e.payload.teks, e.payload.mulai)),
     await listen("gemini:terjemahan", (e) => tambahTerjemahan(e.payload.teks)),
     await listen("gemini:koreksi", (e) => terimaKoreksi(e.payload)),
@@ -277,297 +326,368 @@ onUnmounted(() => lepas.forEach((f) => f()));
 <template>
   <main>
     <header>
-      <h1>Teman Ngobrol - Lingua</h1>
+      <h1>Lingua</h1>
       <span class="pill" :class="obrolan ? 'obrolan' : status.keadaan">{{ labelStatus }}</span>
     </header>
 
-    <section class="kartu utama" :class="{ obrolan }">
-      <template v-if="obrolan">
-        <p class="kecil">Mode obrolan · {{ pengaturan.bahasa }} {{ pengaturan.level }}</p>
-        <p class="besar">{{ keteranganSesi }}</p>
-        <p class="kecil">
-          Bilang <b>{{ kataStop.join(" / ") || "(tidak ada kata stop)" }}</b> atau diam
-          {{ status.diam_detik }} detik untuk selesai
-        </p>
-        <div class="meter hitung" title="Sisa waktu sebelum obrolan selesai karena diam">
-          <div class="isi" :style="{ width: `${(sisaDetik / status.diam_detik) * 100}%` }"></div>
-        </div>
-        <p class="info"><span>Selesai otomatis dalam {{ Math.ceil(sisaDetik) }} detik kalau tetap diam</span></p>
-        <button class="akhiri" @click="akhiri">Akhiri obrolan</button>
-      </template>
-      <template v-else-if="status.keadaan === 'mendengarkan'">
-        <p class="kecil">Ucapkan</p>
-        <p class="besar">{{ kataWake.join(" / ") }}</p>
-      </template>
-      <template v-else-if="status.keadaan === 'memuat'">
-        <p class="besar">Memuat model…</p>
-      </template>
-      <template v-else-if="status.keadaan === 'error'">
-        <p class="besar">Tidak bisa mendengarkan</p>
-      </template>
-      <template v-else-if="status.keadaan === 'bisu'">
-        <p class="besar">Mikrofon dibisukan</p>
-        <p class="kecil">Nyalakan lagi dari tombol di bawah, menu avatar, atau ikon di dekat jam.</p>
-      </template>
-      <template v-else-if="status.keadaan === 'game'">
-        <p class="besar">Dijeda</p>
-        <p class="kecil">Ada aplikasi layar penuh. Mendengarkan lagi otomatis setelah ditutup.</p>
-      </template>
-      <template v-else>
-        <p class="besar">Tidak mendengarkan</p>
-      </template>
+    <div class="tab-bar" role="tablist" aria-label="Bagian pengaturan" @keydown="pindahTab">
+      <button
+        v-for="t in TAB"
+        :id="`tab-${t.id}`"
+        :key="t.id"
+        role="tab"
+        :aria-selected="tab === t.id"
+        aria-controls="isi-tab"
+        :tabindex="tab === t.id ? 0 : -1"
+        :class="{ dipilih: tab === t.id }"
+        @click="bukaTab(t.id)"
+      >
+        <Ikon :nama="t.ikon" />
+        {{ t.label }}
+        <span v-if="t.id === 'aplikasi' && !statusKunci.ada" class="titik" title="API key belum diisi"></span>
+      </button>
+    </div>
 
-      <div class="meter" title="Tingkat suara mikrofon. Garis tipis = perkiraan derau latar + 10 dB">
-        <div class="isi" :style="{ width: aktif ? persen(level.db) : '0%' }"></div>
-        <div v-if="aktif" class="batas" :style="{ left: persen(level.lantai + 10) }"></div>
-      </div>
-      <p class="info">
-        <span>{{ aktif ? `${level.db.toFixed(1)} dBFS` : "—" }}</span>
-        <span v-if="status.mic">{{ status.mic }}</span>
-        <span v-if="level.overrun" class="peringatan" title="Audio mic sempat terputus karena CPU sibuk">overrun: {{ level.overrun }}</span>
-      </p>
-    </section>
-
-    <section v-if="status.keadaan === 'error'" class="kartu error">{{ status.pesan }}</section>
-
-    <section class="kartu kunci" :class="{ kosong: !statusKunci.ada }">
-      <h2>API key Gemini</h2>
-      <p v-if="!statusKunci.ada" class="wajib">⚠ Wajib diisi dulu. Sebelum ada API key, aplikasi tidak mendengarkan dan tidak bisa dipakai.</p>
-      <p class="info">
-        <template v-if="statusKunci.sumber === 'pengaturan'">✓ Tersimpan di komputer ini. Isi di bawah untuk menggantinya.</template>
-        <template v-else-if="statusKunci.sumber === 'env'">✓ Memakai <code>GEMINI_API_KEY</code> dari file <code>.env</code> (mode pengembangan).</template>
-        <template v-else>
-          Belum diisi. Tutor butuh API key Gemini milik Anda sendiri untuk bisa mengobrol.
-        </template>
-      </p>
-      <ol v-if="!statusKunci.ada" class="langkah">
-        <li>Buka <a href="#" @click.prevent="openUrl(LINK_API_KEY)">Google AI Studio</a> dan masuk dengan akun Google.</li>
-        <li>Klik <b>Create API key</b>, lalu salin kuncinya.</li>
-        <li>Tempel di kolom bawah ini, lalu klik <b>Simpan</b>.</li>
-      </ol>
-      <div class="baris-kunci">
-        <input
-          v-model="kunciBaru"
-          :type="lihatKunci ? 'text' : 'password'"
-          placeholder="Tempel API key di sini"
-          autocomplete="off"
-          spellcheck="false"
-          @keydown.enter="simpanKunci"
-        />
-        <button type="button" :title="lihatKunci ? 'Sembunyikan' : 'Tampilkan'" @click="lihatKunci = !lihatKunci">
-          {{ lihatKunci ? "🙈" : "👁" }}
-        </button>
-        <button class="primer" :disabled="!kunciBaru.trim()" @click="simpanKunci">Simpan</button>
-      </div>
-      <p v-if="pesanKunci" class="info" :class="{ salah: pesanKunci.error }">{{ pesanKunci.teks }}</p>
-      <p class="info kecil">
-        <a href="#" @click.prevent="openUrl(LINK_API_KEY)">Buat atau lihat API key di Google AI Studio ↗</a>
-        <template v-if="statusKunci.sumber === 'pengaturan'">
-          · <a href="#" @click.prevent="hapusKunci">Hapus dari komputer ini</a>
-        </template>
-        <br />
-        Disimpan di folder data aplikasi (<code>%APPDATA%\com.tutorbahasa.desktop</code>) dan tidak pernah ditampilkan lagi.
-        Pemakaian dihitung ke kuota akun Google pemilik kunci.
-      </p>
-    </section>
-
-    <section v-if="percakapan.length || obrolan" class="kartu">
-      <h2>Percakapan</h2>
-      <p v-if="!percakapan.length" class="info">Transkrip akan muncul di sini.</p>
-      <div ref="elPercakapan" class="percakapan">
-        <div v-for="(b, i) in percakapan" :key="i" class="gelembung" :class="b.peran">
-          <TeksAi v-if="b.peran === 'ai' && b.potongan.length" :potongan="b.potongan" :akhir="b.akhir" :posisi="posisi" />
-          <template v-else-if="b.peran !== 'ai'">{{ b.teks.trim() }}</template>
-          <small v-if="b.disela"> (disela)</small>
-          <KartuKoreksi v-for="(k, j) in b.koreksi" :key="j" :koreksi="k" class="koreksi-ucapan" />
-          <template v-if="b.terjemahan && pengaturan.terjemahan">
-            <TeksAi
-              v-if="b.potongan.length"
-              class="terjemahan"
-              :potongan="[{ teks: b.terjemahan, mulai: b.potongan[0].mulai }]"
-              :akhir="b.akhir"
-              :posisi="posisi"
-            />
-            <p v-else class="terjemahan">{{ b.terjemahan }}</p>
+    <div id="isi-tab" ref="elIsi" class="isi-tab" role="tabpanel" :aria-labelledby="`tab-${tab}`">
+      <!-- ==== Obrolan ==== -->
+      <div v-show="tab === 'obrolan'" class="halaman">
+        <section class="kartu utama" :class="{ obrolan }">
+          <template v-if="obrolan">
+            <p class="kecil">Mode obrolan · {{ tersimpan.bahasa }} {{ tersimpan.level }}</p>
+            <p class="besar">{{ keteranganSesi }}</p>
+            <p class="kecil">
+              Bilang <b>{{ kataStop.join(" / ") || "(tidak ada kata stop)" }}</b> atau diam
+              {{ status.diam_detik }} detik untuk selesai
+            </p>
+            <div class="meter hitung" title="Sisa waktu sebelum obrolan selesai karena diam">
+              <div class="isi" :style="{ width: `${(sisaDetik / status.diam_detik) * 100}%` }"></div>
+            </div>
+            <p class="info"><span>Selesai otomatis dalam {{ Math.ceil(sisaDetik) }} detik kalau tetap diam</span></p>
           </template>
-        </div>
-      </div>
-    </section>
+          <template v-else-if="status.keadaan === 'mendengarkan'">
+            <p class="kecil">Ucapkan</p>
+            <p class="besar">{{ kataWake.join(" / ") }}</p>
+          </template>
+          <template v-else-if="status.keadaan === 'memuat'">
+            <p class="besar">Memuat model…</p>
+          </template>
+          <template v-else-if="status.keadaan === 'error'">
+            <p class="besar">Tidak bisa mendengarkan</p>
+          </template>
+          <template v-else-if="status.keadaan === 'bisu'">
+            <p class="besar">Mikrofon dibisukan</p>
+            <p class="kecil">Bisa juga dinyalakan dari menu avatar atau ikon di dekat jam.</p>
+          </template>
+          <template v-else-if="status.keadaan === 'game'">
+            <p class="besar">Dijeda</p>
+            <p class="kecil">Ada aplikasi layar penuh. Mendengarkan lagi otomatis setelah ditutup.</p>
+          </template>
+          <template v-else>
+            <p class="besar">Tidak mendengarkan</p>
+          </template>
 
-    <section class="kartu">
-      <h2>Koreksi <small>({{ daftarKoreksi.length }}{{ daftarKoreksi.length >= BATAS_KOREKSI ? " terbaru" : "" }})</small></h2>
-      <p v-if="errorKoreksi" class="info salah">{{ errorKoreksi }}</p>
-      <p v-else-if="!daftarKoreksi.length" class="info">Belum ada. Kesalahan tata bahasa atau pilihan kata saat mengobrol akan dicatat di sini.</p>
-      <ul v-if="daftarKoreksi.length" class="daftar-koreksi">
-        <li v-for="(k, i) in daftarKoreksi" :key="k.id ?? `baru-${i}`">
-          <KartuKoreksi :koreksi="k">
-            <button class="hapus" title="Hapus koreksi ini" aria-label="Hapus koreksi ini" @click="hapusKoreksi(k)">
-              <svg viewBox="0 0 16 16"><path d="M4 4l8 8M12 4l-8 8" /></svg>
-            </button>
-          </KartuKoreksi>
-          <small>{{ tanggal(k.waktu) }} · {{ labelBahasa(k.bahasa) }} {{ k.level }}</small>
-        </li>
-      </ul>
-    </section>
-
-    <section class="kartu">
-      <h2>Pemakaian token <small>(hari ini, reset pukul {{ jamReset() }})</small></h2>
-      <p class="angka-token">
-        <b>{{ totalToken(pemakaian).toLocaleString("id-ID") }}</b>
-        <template v-if="pengaturan.batas_token_harian > 0"> / {{ pengaturan.batas_token_harian.toLocaleString("id-ID") }}</template>
-        token
-      </p>
-      <div v-if="pengaturan.batas_token_harian > 0" class="meter">
-        <div class="isi" :class="{ hampir: persenToken >= 80 }" :style="{ width: `${persenToken}%` }"></div>
-      </div>
-      <p class="info">
-        <span>Masuk {{ ringkas(pemakaian.masuk) }}</span>
-        <span>Keluar {{ ringkas(pemakaian.keluar) }}</span>
-        <span>{{ pemakaian.sesi }} sesi</span>
-        <span v-if="obrolan || tokenSesi">Sesi ini {{ ringkas(tokenSesi) }}</span>
-      </p>
-      <label>
-        Batas token harian <small>(0 = tanpa batas; obrolan dihentikan dan wake word ditolak kalau tercapai)</small>
-        <input type="number" min="0" step="100000" v-model.number="pengaturan.batas_token_harian" @change="simpanBatas" />
-      </label>
-      <p class="info">
-        Setiap giliran, seluruh riwayat obrolan dihitung ulang sebagai token masuk, dan audio dihitung per detik,
-        termasuk saat diam. Obrolan panjang jadi makin boros. Limit akun Anda ada di AI Studio → Rate Limit.
-      </p>
-    </section>
-
-    <section class="kartu">
-      <h2>Pembaruan <small>(versi {{ versiAplikasi || "?" }})</small></h2>
-      <p class="info"><span>{{ statusPembaruan || "Periksa apakah ada versi baru di GitHub." }}</span></p>
-      <div class="tombol">
-        <button v-if="!pembaruan" :disabled="sibukPembaruan" @click="cekPembaruan">Periksa pembaruan</button>
-        <button v-else class="primer" :disabled="sibukPembaruan" @click="pasangPembaruan">Pasang versi {{ pembaruan.version }}</button>
-      </div>
-    </section>
-
-    <section class="kartu">
-      <h2>Riwayat <small>({{ riwayat.length }})</small></h2>
-      <p v-if="!riwayat.length" class="info">Belum ada obrolan.</p>
-      <ul class="riwayat">
-        <li v-for="(r, i) in riwayat" :key="i" :class="r.jenis">
-          <span class="jam">{{ r.jam }}</span> {{ r.teks }}
-        </li>
-      </ul>
-    </section>
-
-    <section class="kartu">
-      <h2>Pengaturan</h2>
-      <label>
-        Wake word <small>(bahasa Inggris, huruf A–Z, satu per baris)</small>
-        <textarea v-model="kataTeks" rows="2" spellcheck="false"></textarea>
-      </label>
-      <label>
-        Kata stop cadangan <small>(dideteksi lokal, satu per baris. Cara utama: bilang saja ke AI, misalnya "stop", "goodbye", atau "udah dulu ya")</small>
-        <textarea v-model="stopTeks" rows="1" spellcheck="false"></textarea>
-      </label>
-      <ul v-if="status.kata.length" class="token">
-        <li v-for="k in status.kata" :key="k.teks">
-          <small>{{ k.jenis === "stop" ? "stop" : "wake" }}</small> <b>{{ k.teks }}</b> → {{ k.token }}
-        </li>
-      </ul>
-      <div class="baris">
-        <label>
-          Bahasa
-          <input v-model="pengaturan.bahasa" list="daftar-bahasa" spellcheck="false" />
-          <datalist id="daftar-bahasa"><option v-for="b in BAHASA" :key="b.nama" :value="b.nama">{{ b.label }}</option></datalist>
-        </label>
-        <label>
-          Level
-          <select v-model="pengaturan.level">
-            <option v-for="l in LEVEL" :key="l">{{ l }}</option>
-          </select>
-        </label>
-        <label>
-          Suara AI
-          <input v-model="pengaturan.suara" list="daftar-suara" spellcheck="false" />
-          <datalist id="daftar-suara"><option v-for="v in SUARA" :key="v" :value="v" /></datalist>
-        </label>
-      </div>
-      <div class="baris penuh">
-        <label>
-          Suara AI keluar lewat
-          <select v-model="pengaturan.keluaran">
-            <option value="otomatis">Otomatis{{ pengaturan.keluaran === "otomatis" && status.keluaran ? ` (terdeteksi: ${status.keluaran})` : "" }}</option>
-            <option value="speaker">Speaker</option>
-            <option value="headphone">Headphone</option>
-          </select>
-          <small>
-            Lewat speaker, mikrofon ditahan saat AI bicara supaya ucapannya tidak terpotong, jadi Anda tidak bisa menyela. Kalau headphone
-            terdeteksi sebagai speaker, pilih Headphone.
-          </small>
-        </label>
-      </div>
-      <div class="avatar-atur">
-        <img :src="avatar || '/logo.svg'" alt="Avatar" class="pratinjau" />
-        <div class="avatar-isi">
-          <span class="judul-kecil">Gambar avatar <small>(PNG/JPG, dipotong bulat)</small></span>
-          <div class="baris-file">
-            <input type="file" accept="image/*" @change="pilihAvatar" />
-            <button type="button" class="bawaan-avatar" :disabled="!avatar" @click="gantiAvatar('')">Pakai bawaan</button>
+          <div class="meter" title="Tingkat suara mikrofon. Garis tipis = perkiraan derau latar + 10 dB">
+            <div class="isi" :style="{ width: aktif ? persen(level.db) : '0%' }"></div>
+            <div v-if="aktif" class="batas" :style="{ left: persen(level.lantai + 10) }"></div>
           </div>
-          <small class="kecil">{{ avatar ? "Memakai gambar sendiri." : "Memakai logo aplikasi." }}</small>
-        </div>
+          <p class="info">
+            <span>{{ aktif ? `${level.db.toFixed(1)} dBFS` : "—" }}</span>
+            <span v-if="status.mic">{{ status.mic }}</span>
+            <span v-if="level.overrun" class="peringatan" title="Audio mic sempat terputus karena CPU sibuk">overrun: {{ level.overrun }}</span>
+          </p>
+          <div class="tombol tengah">
+            <button v-if="obrolan" class="primer" @click="akhiri">Akhiri obrolan</button>
+            <button v-if="sudahDimulai(status.keadaan)" @click="aturBisu(status.keadaan !== 'bisu')">
+              {{ status.keadaan === "bisu" ? "Nyalakan mikrofon" : "Bisukan mikrofon" }}
+            </button>
+            <button v-else-if="statusKunci.ada" class="primer" @click="mulai">Mulai mendengarkan</button>
+            <button v-else class="primer" @click="bukaTab('aplikasi')">Isi API key dulu</button>
+          </div>
+        </section>
+
+        <section v-if="status.keadaan === 'error'" class="kartu error">{{ status.pesan }}</section>
+
+        <section v-if="percakapan.length || obrolan" class="kartu">
+          <h2>Percakapan</h2>
+          <p v-if="!percakapan.length" class="info">Transkrip akan muncul di sini.</p>
+          <div ref="elPercakapan" class="percakapan">
+            <div v-for="(b, i) in percakapan" :key="i" class="gelembung" :class="b.peran">
+              <TeksAi v-if="b.peran === 'ai' && b.potongan.length" :potongan="b.potongan" :akhir="b.akhir" :posisi="posisi" />
+              <template v-else-if="b.peran !== 'ai'">{{ b.teks.trim() }}</template>
+              <small v-if="b.disela"> (disela)</small>
+              <KartuKoreksi v-for="(k, j) in b.koreksi" :key="j" :koreksi="k" class="koreksi-ucapan" />
+              <template v-if="b.terjemahan && tersimpan.terjemahan">
+                <TeksAi
+                  v-if="b.potongan.length"
+                  class="terjemahan"
+                  :potongan="[{ teks: b.terjemahan, mulai: b.potongan[0].mulai }]"
+                  :akhir="b.akhir"
+                  :posisi="posisi"
+                />
+                <p v-else class="terjemahan">{{ b.terjemahan }}</p>
+              </template>
+            </div>
+          </div>
+        </section>
+
+        <section class="kartu">
+          <h2>Riwayat <small>({{ riwayat.length }})</small></h2>
+          <p v-if="!riwayat.length" class="info">Belum ada obrolan.</p>
+          <ul class="riwayat">
+            <li v-for="(r, i) in riwayat" :key="i" :class="r.jenis">
+              <span class="jam">{{ r.jam }}</span> {{ r.teks }}
+            </li>
+          </ul>
+        </section>
       </div>
-      <div class="baris-terjemahan">
-        <label class="centang">
-          <input type="checkbox" v-model="pengaturan.terjemahan" />
-          Tampilkan terjemahan ucapan AI ke
-        </label>
-        <input v-model="pengaturan.bahasa_terjemahan" list="daftar-bahasa-terjemahan" spellcheck="false" :disabled="!pengaturan.terjemahan" />
-        <datalist id="daftar-bahasa-terjemahan">
-          <option v-for="b in BAHASA_TERJEMAHAN" :key="b.nama" :value="b.nama">{{ b.label }}</option>
-        </datalist>
+
+      <!-- ==== Koreksi ==== -->
+      <div v-show="tab === 'koreksi'" class="halaman">
+        <section class="kartu">
+          <h2>Koreksi <small>({{ daftarKoreksi.length }}{{ daftarKoreksi.length >= BATAS_KOREKSI ? " terbaru" : "" }})</small></h2>
+          <p v-if="errorKoreksi" class="info salah">{{ errorKoreksi }}</p>
+          <p v-else-if="!daftarKoreksi.length" class="info">Belum ada. Kesalahan tata bahasa atau pilihan kata saat mengobrol akan dicatat di sini.</p>
+          <ul v-if="daftarKoreksi.length" class="daftar-koreksi">
+            <li v-for="(k, i) in daftarKoreksi" :key="k.id ?? `baru-${i}`">
+              <KartuKoreksi :koreksi="k">
+                <button class="hapus" title="Hapus koreksi ini" aria-label="Hapus koreksi ini" @click="hapusKoreksi(k)">
+                  <svg viewBox="0 0 16 16"><path d="M4 4l8 8M12 4l-8 8" /></svg>
+                </button>
+              </KartuKoreksi>
+              <small>{{ tanggal(k.waktu) }} · {{ labelBahasa(k.bahasa) }} {{ k.level }}</small>
+            </li>
+          </ul>
+        </section>
       </div>
-      <label class="centang">
-        <input type="checkbox" v-model="pengaturan.mode_game" />
-        Mode game: berhenti mendengarkan saat ada aplikasi layar penuh
-        <small>(termasuk video layar penuh; obrolan yang sedang berjalan tidak diputus)</small>
-      </label>
-      <label class="centang">
-        <input type="checkbox" v-model="pengaturan.koreksi" />
-        Catat dan tampilkan koreksi
-        <small>(tata bahasa dan pilihan kata; penjelasannya memakai bahasa terjemahan di atas)</small>
-      </label>
-      <label>
-        Model Gemini
-        <input v-model="pengaturan.model" spellcheck="false" />
-      </label>
-      <label>
-        Selesai kalau diam: <b>{{ pengaturan.diam_detik }} detik</b>
-        <input type="range" min="5" max="60" step="1" v-model.number="pengaturan.diam_detik" />
-      </label>
-      <label>
-        Ambang: <b>{{ pengaturan.ambang.toFixed(2) }}</b>
-        <small>(naikkan kalau sering salah deteksi)</small>
-        <input type="range" min="0.05" max="0.9" step="0.05" v-model.number="pengaturan.ambang" />
-      </label>
-      <label>
-        Skor: <b>{{ pengaturan.skor.toFixed(1) }}</b>
-        <small>(naikkan kalau sering terlewat)</small>
-        <input type="range" min="0.5" max="3" step="0.1" v-model.number="pengaturan.skor" />
-      </label>
-      <label>
-        Mikrofon
-        <select v-model="pengaturan.mic">
-          <option value="">Default Windows</option>
-          <option v-for="m in daftarMic" :key="m" :value="m">{{ m }}</option>
-        </select>
-      </label>
-      <div class="tombol">
-        <button class="primer" :disabled="!statusKunci.ada" :title="statusKunci.ada ? '' : 'Isi API key Gemini dulu'" @click="mulai">
-          {{ sudahDimulai(status.keadaan) ? "Terapkan" : "Mulai" }}
-        </button>
-        <button v-if="sudahDimulai(status.keadaan)" @click="aturBisu(status.keadaan !== 'bisu')">
-          {{ status.keadaan === "bisu" ? "Nyalakan mikrofon" : "Bisukan mikrofon" }}
-        </button>
-        <button @click="kembalikanBawaan">Bawaan</button>
+
+      <!-- ==== Belajar ==== -->
+      <div v-show="tab === 'belajar'" class="halaman">
+        <section class="kartu">
+          <h2>Bahasa yang dilatih</h2>
+          <div class="baris">
+            <label>
+              Bahasa
+              <input v-model="pengaturan.bahasa" list="daftar-bahasa" spellcheck="false" />
+              <datalist id="daftar-bahasa"><option v-for="b in BAHASA" :key="b.nama" :value="b.nama">{{ b.label }}</option></datalist>
+            </label>
+            <label>
+              Level
+              <select v-model="pengaturan.level">
+                <option v-for="l in LEVEL" :key="l">{{ l }}</option>
+              </select>
+            </label>
+          </div>
+        </section>
+
+        <section class="kartu">
+          <h2>Bantuan saat mengobrol</h2>
+          <label class="centang">
+            <input type="checkbox" v-model="pengaturan.terjemahan" />
+            Tampilkan terjemahan ucapan AI
+          </label>
+          <label class="centang">
+            <input type="checkbox" v-model="pengaturan.koreksi" />
+            Catat dan tampilkan koreksi
+            <small>(tata bahasa dan pilihan kata)</small>
+          </label>
+          <label>
+            Bahasa terjemahan dan penjelasan koreksi
+            <input
+              v-model="pengaturan.bahasa_terjemahan"
+              list="daftar-bahasa-terjemahan"
+              spellcheck="false"
+              :disabled="!pengaturan.terjemahan && !pengaturan.koreksi"
+            />
+            <datalist id="daftar-bahasa-terjemahan">
+              <option v-for="b in BAHASA_TERJEMAHAN" :key="b.nama" :value="b.nama">{{ b.label }}</option>
+            </datalist>
+          </label>
+        </section>
       </div>
-    </section>
+
+      <!-- ==== Suara ==== -->
+      <div v-show="tab === 'suara'" class="halaman">
+        <section class="kartu">
+          <h2>Perangkat</h2>
+          <label>
+            Mikrofon
+            <select v-model="pengaturan.mic">
+              <option value="">Default Windows</option>
+              <option v-for="m in daftarMic" :key="m" :value="m">{{ m }}</option>
+            </select>
+          </label>
+          <label>
+            Suara AI keluar lewat
+            <select v-model="pengaturan.keluaran">
+              <option value="otomatis">Otomatis{{ pengaturan.keluaran === "otomatis" && status.keluaran ? ` (terdeteksi: ${status.keluaran})` : "" }}</option>
+              <option value="speaker">Speaker</option>
+              <option value="headphone">Headphone</option>
+            </select>
+            <small>
+              Lewat speaker, Anda tidak bisa menyela AI: mikrofon ditahan supaya ucapannya tidak terpotong. Kalau headphone
+              terdeteksi sebagai speaker, pilih Headphone.
+            </small>
+          </label>
+          <label>
+            Suara AI
+            <input v-model="pengaturan.suara" list="daftar-suara" spellcheck="false" />
+            <datalist id="daftar-suara"><option v-for="v in SUARA" :key="v" :value="v" /></datalist>
+          </label>
+        </section>
+
+        <section class="kartu">
+          <h2>Memulai dan mengakhiri</h2>
+          <label>
+            Wake word <small>(bahasa Inggris, huruf A–Z, satu per baris)</small>
+            <textarea v-model="kataTeks" rows="2" spellcheck="false"></textarea>
+          </label>
+          <label>
+            Selesai kalau diam: <b>{{ pengaturan.diam_detik }} detik</b>
+            <input type="range" min="5" max="60" step="1" v-model.number="pengaturan.diam_detik" />
+          </label>
+          <details>
+            <summary>Lanjutan</summary>
+            <label>
+              Ambang wake word: <b>{{ pengaturan.ambang.toFixed(2) }}</b>
+              <small>(naikkan kalau sering salah deteksi)</small>
+              <input type="range" min="0.05" max="0.9" step="0.05" v-model.number="pengaturan.ambang" />
+            </label>
+            <label>
+              Skor wake word: <b>{{ pengaturan.skor.toFixed(1) }}</b>
+              <small>(naikkan kalau sering terlewat)</small>
+              <input type="range" min="0.5" max="3" step="0.1" v-model.number="pengaturan.skor" />
+            </label>
+            <label>
+              Kata stop cadangan
+              <small>(satu per baris. Cara utama: bilang saja ke AI, misalnya "stop", "goodbye", atau "udah dulu ya")</small>
+              <textarea v-model="stopTeks" rows="1" spellcheck="false"></textarea>
+            </label>
+            <ul v-if="status.kata.length" class="token">
+              <li v-for="k in status.kata" :key="k.teks">
+                <small>{{ k.jenis === "stop" ? "stop" : "wake" }}</small> <b>{{ k.teks }}</b> → {{ k.token }}
+              </li>
+            </ul>
+          </details>
+        </section>
+      </div>
+
+      <!-- ==== Aplikasi ==== -->
+      <div v-show="tab === 'aplikasi'" class="halaman">
+        <section class="kartu kunci" :class="{ kosong: !statusKunci.ada }">
+          <h2>API key Gemini</h2>
+          <p v-if="!statusKunci.ada" class="wajib">Wajib diisi dulu. Sebelum ada API key, aplikasi tidak mendengarkan dan tidak bisa dipakai.</p>
+          <p class="info">
+            <template v-if="statusKunci.sumber === 'pengaturan'">Tersimpan di komputer ini. Isi di bawah untuk menggantinya.</template>
+            <template v-else-if="statusKunci.sumber === 'env'">Memakai <code>GEMINI_API_KEY</code> dari file <code>.env</code> (mode pengembangan).</template>
+            <template v-else>Belum diisi. Tutor butuh API key Gemini milik Anda sendiri untuk bisa mengobrol.</template>
+          </p>
+          <ol v-if="!statusKunci.ada" class="langkah">
+            <li>Buka <a href="#" @click.prevent="openUrl(LINK_API_KEY)">Google AI Studio</a> dan masuk dengan akun Google.</li>
+            <li>Klik <b>Create API key</b>, lalu salin kuncinya.</li>
+            <li>Tempel di kolom bawah ini, lalu klik <b>Simpan</b>.</li>
+          </ol>
+          <div class="baris-kunci">
+            <input
+              v-model="kunciBaru"
+              :type="lihatKunci ? 'text' : 'password'"
+              placeholder="Tempel API key di sini"
+              aria-label="API key Gemini"
+              autocomplete="off"
+              spellcheck="false"
+              @keydown.enter="simpanKunci"
+            />
+            <button
+              type="button"
+              class="mata"
+              :title="lihatKunci ? 'Sembunyikan' : 'Tampilkan'"
+              :aria-label="lihatKunci ? 'Sembunyikan API key' : 'Tampilkan API key'"
+              @click="lihatKunci = !lihatKunci"
+            >
+              <Ikon :nama="lihatKunci ? 'mata-tutup' : 'mata'" />
+            </button>
+            <button class="primer" :disabled="!kunciBaru.trim()" @click="simpanKunci">Simpan</button>
+          </div>
+          <p v-if="pesanKunci" class="info" :class="{ salah: pesanKunci.error }">{{ pesanKunci.teks }}</p>
+          <p class="info kecil">
+            <a href="#" @click.prevent="openUrl(LINK_API_KEY)">Buat atau lihat API key di Google AI Studio</a>
+            <template v-if="statusKunci.sumber === 'pengaturan'">
+              · <a href="#" @click.prevent="hapusKunci">Hapus dari komputer ini</a>
+            </template>
+            <br />
+            Disimpan di folder data aplikasi (<code>%APPDATA%\com.tutorbahasa.desktop</code>) dan tidak pernah ditampilkan lagi.
+            Pemakaian dihitung ke kuota akun Google pemilik kunci.
+          </p>
+        </section>
+
+        <section class="kartu">
+          <h2>Pembaruan <small>(versi {{ versiAplikasi || "?" }})</small></h2>
+          <p class="info kiri">{{ statusPembaruan || "Periksa apakah ada versi baru di GitHub." }}</p>
+          <div class="tombol">
+            <button v-if="!pembaruan" :disabled="sibukPembaruan" @click="cekPembaruan">Periksa pembaruan</button>
+            <button v-else class="primer" :disabled="sibukPembaruan" @click="pasangPembaruan">Pasang versi {{ pembaruan.version }}</button>
+          </div>
+        </section>
+
+        <section class="kartu">
+          <h2>Pemakaian token <small>(hari ini, reset pukul {{ jamReset() }})</small></h2>
+          <p class="angka-token">
+            <b>{{ totalToken(pemakaian).toLocaleString("id-ID") }}</b>
+            <template v-if="pengaturan.batas_token_harian > 0"> / {{ pengaturan.batas_token_harian.toLocaleString("id-ID") }}</template>
+            token
+          </p>
+          <div v-if="pengaturan.batas_token_harian > 0" class="meter">
+            <div class="isi" :class="{ hampir: persenToken >= 80 }" :style="{ width: `${persenToken}%` }"></div>
+          </div>
+          <p class="info">
+            <span>Masuk {{ ringkas(pemakaian.masuk) }}</span>
+            <span>Keluar {{ ringkas(pemakaian.keluar) }}</span>
+            <span>{{ pemakaian.sesi }} sesi</span>
+            <span v-if="obrolan || tokenSesi">Sesi ini {{ ringkas(tokenSesi) }}</span>
+          </p>
+          <label>
+            Batas token harian <small>(0 = tanpa batas; langsung tersimpan)</small>
+            <input type="number" min="0" step="100000" v-model.number="pengaturan.batas_token_harian" @change="simpanBatas" />
+            <small>
+              Kalau tercapai, obrolan dihentikan dan wake word ditolak. Obrolan panjang makin boros karena seluruh riwayatnya dihitung
+              ulang tiap giliran. Limit akun Anda ada di AI Studio → Rate Limit.
+            </small>
+          </label>
+        </section>
+
+        <section class="kartu">
+          <h2>Lainnya</h2>
+          <div class="avatar-atur">
+            <img :src="avatar || '/logo.svg'" alt="Avatar" class="pratinjau" />
+            <div class="avatar-isi">
+              <span class="judul-kecil">Gambar avatar <small>(PNG/JPG, dipotong bulat)</small></span>
+              <div class="baris-file">
+                <input type="file" accept="image/*" aria-label="Pilih gambar avatar" @change="pilihAvatar" />
+                <button type="button" class="bawaan-avatar" :disabled="!avatar" @click="gantiAvatar('')">Pakai bawaan</button>
+              </div>
+              <small class="kecil">{{ avatar ? "Memakai gambar sendiri." : "Memakai logo aplikasi." }}</small>
+            </div>
+          </div>
+          <label class="centang">
+            <input type="checkbox" v-model="pengaturan.mode_game" />
+            Mode game: berhenti mendengarkan saat ada aplikasi layar penuh
+            <small>(termasuk video; obrolan yang sedang berjalan tidak diputus)</small>
+          </label>
+          <label>
+            Model Gemini
+            <input v-model="pengaturan.model" spellcheck="false" />
+          </label>
+        </section>
+      </div>
+    </div>
+
+    <!-- Tetap terlihat di semua tab yang punya pengaturan, dan di tab lain selama ada perubahan yang belum diterapkan. -->
+    <footer v-if="TAB_PENGATURAN.includes(tab) || berubah" class="kaki">
+      <small :class="{ peringatan: berubah }" role="status">{{ berubah ? "Ada perubahan yang belum diterapkan" : "Semua perubahan sudah diterapkan" }}</small>
+      <button title="Mengisi semua tab dengan nilai bawaan. Baru berlaku setelah Terapkan." @click="kembalikanBawaan">Bawaan</button>
+      <button :class="{ primer: berubah || !sudahDimulai(status.keadaan) }" :disabled="!statusKunci.ada" :title="statusKunci.ada ? '' : 'Isi API key Gemini dulu'" @click="mulai">
+        {{ sudahDimulai(status.keadaan) ? "Terapkan" : "Mulai" }}
+      </button>
+    </footer>
   </main>
 </template>
 
@@ -612,18 +732,113 @@ body {
 </style>
 
 <style scoped>
+/* Judul, tab, dan kaki diam di tempat; hanya .isi-tab yang bergulir. */
 main {
   max-width: 640px;
+  height: 100%;
   margin: 0 auto;
-  padding: 16px;
   display: flex;
   flex-direction: column;
-  gap: 12px;
 }
 header {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  gap: 10px;
+  padding: 12px 48px 8px 16px; /* kanan: tempat tombol tutup panel */
+}
+.tab-bar {
+  display: flex;
+  padding: 0 8px;
+  border-bottom: 1px solid var(--garis);
+}
+.tab-bar button {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  padding: 7px 2px 8px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  border-radius: 6px 6px 0 0;
+  background: none;
+  color: var(--redup);
+  font-size: 12.5px;
+}
+.tab-bar button:hover {
+  color: var(--teks);
+}
+.tab-bar button.dipilih {
+  color: var(--aksen);
+  border-bottom-color: var(--aksen);
+  font-weight: 600;
+}
+button:focus-visible,
+summary:focus-visible {
+  outline: 2px solid var(--aksen);
+  outline-offset: -2px;
+}
+.titik {
+  position: absolute;
+  top: 5px;
+  left: calc(50% + 9px);
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--merah);
+}
+.isi-tab {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 12px;
+  scrollbar-width: thin;
+}
+.halaman {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.kaki {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  border-top: 1px solid var(--garis);
+  background: var(--kartu);
+}
+.kaki small {
+  flex: 1;
+}
+.kaki small.peringatan {
+  color: var(--kuning);
+}
+.tombol.tengah {
+  justify-content: center;
+  margin-top: 12px;
+}
+.info.kiri {
+  display: block;
+  margin: 0 0 8px;
+}
+details summary {
+  cursor: pointer;
+  color: var(--redup);
+}
+details[open] summary {
+  margin-bottom: 10px;
+}
+label b + small {
+  margin-left: 4px;
+}
+.kartu > label:last-child {
+  margin-bottom: 0;
+}
+.mata {
+  display: flex;
+  padding: 8px 10px;
 }
 h1 {
   font-size: 1.3rem;
@@ -660,9 +875,7 @@ small {
   display: block;
   text-align: left;
 }
-/* Selama API key belum ada, kartunya naik ke paling atas. */
 .kartu.kunci.kosong {
-  order: -1;
   border-color: var(--aksen);
   box-shadow: 0 0 0 2px color-mix(in srgb, var(--aksen) 25%, transparent);
 }
@@ -757,9 +970,6 @@ a {
 .meter.hitung .isi {
   background: var(--hijau);
 }
-button.akhiri {
-  margin-top: 10px;
-}
 .riwayat li.mulai {
   color: var(--hijau);
 }
@@ -807,9 +1017,6 @@ button.akhiri {
   list-style: none;
   margin: 0;
   padding: 0;
-  max-height: 280px;
-  overflow-y: auto;
-  scrollbar-width: thin;
 }
 .daftar-koreksi li {
   padding: 8px 0;
@@ -837,15 +1044,6 @@ button.akhiri {
   stroke-width: 1.8;
   stroke-linecap: round;
 }
-.baris-terjemahan {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-.baris-terjemahan input:not([type]) {
-  width: 140px;
-  margin-top: 0;
-}
 .angka-token {
   margin: 0 0 6px;
   font-size: 18px;
@@ -868,6 +1066,7 @@ input[type="number"] {
   display: flex;
   align-items: center;
   gap: 12px;
+  margin-bottom: 14px;
 }
 .avatar-atur .pratinjau {
   flex: none;
@@ -903,12 +1102,9 @@ input[type="number"] {
   white-space: nowrap;
   padding: 6px 12px;
 }
-.baris.penuh {
-  grid-template-columns: 1fr;
-}
 .baris {
   display: grid;
-  grid-template-columns: 2fr 1fr 2fr;
+  grid-template-columns: 2fr 1fr;
   gap: 8px;
 }
 input:not([type]),
