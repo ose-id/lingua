@@ -277,7 +277,7 @@ onUnmounted(() => lepas.forEach((f) => f()));
 <template>
   <main>
     <header>
-      <h1>Teman Ngobrol - Tutor Bahasa</h1>
+      <h1>Teman Ngobrol - Lingua</h1>
       <span class="pill" :class="obrolan ? 'obrolan' : status.keadaan">{{ labelStatus }}</span>
     </header>
 

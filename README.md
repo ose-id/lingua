@@ -1,4 +1,4 @@
-# Tutor Bahasa
+# Lingua
 
 Asisten suara desktop untuk latihan bahasa asing lewat percakapan, mirip Google Assistant.
 Panggil dengan wake word (misalnya "Hey Tutor"), lalu mengobrol dalam bahasa target. Asisten
@@ -165,8 +165,8 @@ Dikerjakan di laptop pengembangan. Komputer pemakai tidak perlu Rust, Node.js, a
    ```
 
 3. Hasilnya:
-   - `src-tauri/target/release/bundle/nsis/Tutor Bahasa_<versi>_x64-setup.exe`: installer `.exe` (yang biasanya dibagikan)
-   - `src-tauri/target/release/bundle/msi/Tutor Bahasa_<versi>_x64_en-US.msi`: installer `.msi`
+   - `src-tauri/target/release/bundle/nsis/Lingua_<versi>_x64-setup.exe`: installer `.exe` (yang biasanya dibagikan)
+   - `src-tauri/target/release/bundle/msi/Lingua_<versi>_x64_en-US.msi`: installer `.msi`
    - `src-tauri/target/release/tutor-bahasa.exe`: program tanpa installer (butuh folder `resources` di sebelahnya, jadi
      lebih baik pakai installer)
 
@@ -206,11 +206,15 @@ Secret yang harus ada di GitHub (Settings → Secrets and variables → Actions)
 - `TAURI_SIGNING_PRIVATE_KEY`: isi file `tutor-bahasa.key`
 - `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`: kosongkan (kunci dibuat tanpa password)
 
-Build lokal yang menghasilkan installer butuh variabel `TAURI_SIGNING_PRIVATE_KEY_PATH` (lihat `Build installer` di bawah).
+Build installer di komputer sendiri juga butuh kunci itu. Isi variabelnya dengan ISI file, bukan alamatnya:
+
+```powershell
+$env:TAURI_SIGNING_PRIVATE_KEY = Get-Content $HOME\.tauri\tutor-bahasa.key -Raw
+```
 
 ## Landing page (GitHub Pages)
 
-Landing page ada di folder `landing/`, sebagai workspace npm di repo yang sama. Dibuat dengan Vue 3, Vite, dan Tailwind CSS v4, dengan warna dasar arang `#282830` dan putih.
+Landing page ada di folder `landing/`, sebagai workspace npm di repo yang sama. Dibuat dengan Vue 3, Vite, dan Tailwind CSS v4, dengan warna dari logo (jingga `#e85d3a`, cokelat `#2a120c`, merah muda `#ff9d8a`, dan putih).
 
 ```powershell
 npm run landing:dev     # pratinjau di http://localhost:5173

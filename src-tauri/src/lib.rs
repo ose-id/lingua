@@ -62,7 +62,7 @@ async fn buka_pengaturan(app: AppHandle) -> Result<(), String> {
         return w.set_focus().map_err(|e| e.to_string());
     }
     WebviewWindowBuilder::new(&app, "pengaturan", WebviewUrl::App("index.html".into()))
-        .title("Tutor Bahasa — Pengaturan")
+        .title("Lingua — Pengaturan")
         .inner_size(520.0, 760.0)
         .min_inner_size(420.0, 560.0)
         .build()

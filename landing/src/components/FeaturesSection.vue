@@ -65,9 +65,9 @@ const features = [
         :style="{ '--tunda': feature.delay }"
       >
         <article
-          class="tombol h-full rounded-2xl border border-white/10 bg-white/[0.03] p-7 hover:-translate-y-1 hover:border-white/25 hover:bg-white/[0.06]"
+          class="tombol h-full rounded-2xl border border-lidah/15 bg-lidah/[0.04] p-7 hover:-translate-y-1 hover:border-jingga/60 hover:bg-lidah/[0.08]"
         >
-          <div class="mb-5 flex h-11 w-11 items-center justify-center rounded-xl bg-white text-arang">
+          <div class="mb-5 flex h-11 w-11 items-center justify-center rounded-xl bg-jingga text-mulut-dalam">
             <AppIcon :name="feature.icon" class="h-5 w-5" />
           </div>
           <h3 class="mb-2 text-lg font-semibold">{{ feature.title }}</h3>

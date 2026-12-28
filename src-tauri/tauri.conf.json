@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Tutor Bahasa",
+  "productName": "Lingua",
   "version": "0.1.1",
   "identifier": "com.tutorbahasa.desktop",
   "build": {
@@ -13,7 +13,7 @@
     "windows": [
       {
         "label": "melayang",
-        "title": "Tutor Bahasa",
+        "title": "Lingua",
         "width": 120,
         "height": 120,
         "resizable": false,
@@ -33,6 +33,12 @@
   "bundle": {
     "active": true,
     "targets": "all",
+    "publisher": "ose-id",
+    "windows": {
+      "nsis": {
+        "installerHooks": "./nsis/hooks.nsh"
+      }
+    },
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",

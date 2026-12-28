@@ -37,7 +37,7 @@ pub fn pasang(app: &AppHandle) -> tauri::Result<()> {
     let redup = redupkan(&normal);
     let ikon = TrayIconBuilder::with_id("utama")
         .icon(normal.clone())
-        .tooltip("Tutor Bahasa")
+        .tooltip("Lingua")
         .menu(&menu)
         .on_menu_event(|app, e| match e.id().as_ref() {
             "bisu" => {
@@ -74,5 +74,5 @@ pub fn perbarui(app: &AppHandle, st: &Status) {
     let aktif = matches!(st.keadaan.as_str(), "mendengarkan" | "memuat");
     let _ = t.bisu.set_checked(app.state::<Pendengar>().bisu());
     let _ = t.ikon.set_icon(Some(if aktif { t.normal.clone() } else { t.redup.clone() }));
-    let _ = t.ikon.set_tooltip(Some(format!("Tutor Bahasa: {ket}")));
+    let _ = t.ikon.set_tooltip(Some(format!("Lingua: {ket}")));
 }

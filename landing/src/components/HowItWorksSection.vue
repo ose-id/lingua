@@ -31,7 +31,7 @@ const steps = [
 
     <div class="relative">
       <div
-        class="garis-langkah absolute left-6 top-0 hidden h-full w-px bg-white/20 md:left-0 md:top-6 md:block md:h-px md:w-full"
+        class="garis-langkah absolute left-6 top-0 hidden h-full w-px bg-jingga/50 md:left-0 md:top-6 md:block md:h-px md:w-full"
         aria-hidden="true"
       ></div>
 
@@ -42,7 +42,7 @@ const steps = [
           class="muncul relative"
           :style="{ '--tunda': step.delay }"
         >
-          <span class="mb-5 flex h-12 w-12 items-center justify-center rounded-full bg-white font-bold text-arang">
+          <span class="mb-5 flex h-12 w-12 items-center justify-center rounded-full bg-jingga font-bold text-mulut-dalam">
             {{ step.number }}
           </span>
           <h3 class="mb-2 text-lg font-semibold">{{ step.title }}</h3>

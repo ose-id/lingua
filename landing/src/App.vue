@@ -13,7 +13,8 @@ useReveal(pageRef);
 </script>
 
 <template>
-  <div ref="pageRef">
+  <!-- Cincin animasi melebar keluar layar; tanpa clip halaman bisa digulir ke samping. -->
+  <div ref="pageRef" class="overflow-x-clip">
     <div class="cahaya pointer-events-none fixed inset-0 -z-10"></div>
 
     <SiteHeader />

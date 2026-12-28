@@ -59,7 +59,7 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         with:
           tagName: v__VERSION__
-          releaseName: "Tutor Bahasa v__VERSION__"
+          releaseName: "Lingua v__VERSION__"
           releaseBody: "See what is new below."
           releaseDraft: true
           prerelease: false
