@@ -76,7 +76,8 @@ perubahan di `src-tauri/` (Rust) memicu compile ulang.
 
 Aplikasi muncul sebagai **avatar bundar kecil** yang melayang di atas jendela lain (pojok kanan bawah saat pertama kali).
 Klik avatar untuk membuka menu beranimasi: **Pengaturan**, **Ganti bahasa** (Inggris, Jepang, Korea, Mandarin,
-Arab, Prancis, Jerman, Spanyol), dan meteran **token hari ini**. Tekan lalu geser untuk memindahkan avatar.
+Arab, Prancis, Jerman, Spanyol), dan meteran **token hari ini**. Tekan lalu geser untuk memindahkan avatar;
+kalau dilepas di luar layar, avatar kembali ke tepi terdekat.
 Klik kanan membuka menu Windows: **Pengaturan…**, **Akhiri obrolan**, **Bisukan/Nyalakan mikrofon**, dan **Keluar**. Saat AI bicara, ucapannya muncul
 di gelembung teks di samping avatar. Warna cincin avatar menunjukkan keadaan: hijau = mendengarkan Anda,
 biru berdenyut = AI bicara, abu-abu = tidak mendengarkan, merah = error.
@@ -232,6 +233,7 @@ https://lingua.ose.web.id/ (`base: "/"` di `landing/vite.config.js`).
 tutor-bahasa/
 ├── src/Melayang.vue            Jendela avatar melayang
 ├── src/Pengaturan.vue          Panel pengaturan (lima tab)
+├── src/posisi.js               Hitungan posisi avatar supaya tidak keluar layar
 ├── src/pengaturan.js           Pengaturan bersama kedua jendela
 ├── src/pemakaian.js            Hitungan token harian
 ├── src/TeksAi.vue              Teks AI dengan sorotan kata yang sedang diucapkan

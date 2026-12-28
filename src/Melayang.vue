@@ -22,6 +22,7 @@ import {
   terapkan,
 } from "./pengaturan.js";
 import { EVENT_PEMAKAIAN, muatPemakaian, ringkas, simpanPemakaian, totalToken } from "./pemakaian.js";
+import { AVATAR, jangkarBawaan, jangkarDari, jepitJangkar, monitorTerdekat, posisiJendela, sisiAvatar } from "./posisi.js";
 import { pakaiPosisiAi } from "./posisiAi.js";
 import TeksAi from "./TeksAi.vue";
 import Ikon from "./Ikon.vue";
@@ -255,6 +256,7 @@ const gelembung = computed(() => {
 // ---- Ukuran dan posisi jendela ----
 // Jendela dibuat seukuran isinya, supaya area transparen tidak menghalangi klik ke jendela di belakangnya.
 // Kalau avatar ada di separuh kanan layar, gelembung muncul di kirinya dan jendela melebar ke kiri.
+// Avatar, gelembung, dan panel dijaga selalu di dalam layar.
 const sisi = ref("kiri");
 const elIsi = ref(null);
 let lebar = 0;
@@ -281,73 +283,53 @@ async function sesuaikanUkuran() {
   }
 }
 
+// Letak avatar yang diinginkan (lihat posisi.js), dan posisi jendela terakhir yang kita pasang sendiri.
+let jangkar = null;
+let terpasang = null;
+const sama = (a, b) => Math.abs(a.x - b.x) <= 1 && Math.abs(a.y - b.y) <= 1;
+
 async function aturUkuran() {
   const el = elIsi.value;
-  if (!el) return;
+  const monitors = await availableMonitors();
+  if (!el || !monitors.length) return;
   const w = Math.ceil(el.offsetWidth);
   const h = Math.ceil(el.offsetHeight);
-  if (w === lebar && h === tinggi) return;
-  if (sisi.value === "kanan" && lebar) {
-    const f = await jendela.scaleFactor();
-    const pos = await jendela.outerPosition();
-    const kanan = pos.x + Math.round(lebar * f);
-    await jendela.setPosition(new PhysicalPosition(kanan - Math.round(w * f), pos.y));
+  const kini = await jendela.outerPosition();
+
+  let digeser = false;
+  if (!jangkar) {
+    jangkar = posisiTersimpan() ?? jangkarBawaan((await primaryMonitor()) ?? monitors[0]);
+  } else if (!sama(kini, terpasang)) {
+    // Jendela tidak di tempat yang kita pasang: digeser pengguna (atau dipindah Windows).
+    jangkar = jangkarDari(kini, lebar, sisi.value, await jendela.scaleFactor());
+    digeser = true;
   }
+  const m = monitorTerdekat(monitors, jangkar);
+  const avatarKini = jepitJangkar(jangkar, m);
+  if (digeser) {
+    jangkar = avatarKini;
+    localStorage.setItem(KUNCI_POSISI, JSON.stringify(jangkar));
+  }
+  // Sisi hanya boleh berganti saat avatar sendirian; kalau tidak, avatar melompat ke ujung lain jendela.
+  if (!lebar || w <= AVATAR) sisi.value = sisiAvatar(avatarKini, m);
+
+  terpasang = posisiJendela(avatarKini, w, h, sisi.value, m);
+  if (!sama(kini, terpasang)) await jendela.setPosition(new PhysicalPosition(terpasang.x, terpasang.y));
+  if (w === lebar && h === tinggi) return;
   lebar = w;
   tinggi = h;
   await jendela.setSize(new LogicalSize(w, h));
-  await jagaDalamLayar(h);
 }
 
-/** Isi yang tinggi (panel pengaturan) tidak boleh keluar dari bawah layar: geser jendela ke atas bila perlu. */
-async function jagaDalamLayar(h) {
-  const f = await jendela.scaleFactor();
-  const pos = await jendela.outerPosition();
-  const m = (await availableMonitors()).find((x) => dalam(pos, x)) ?? (await primaryMonitor());
-  if (!m) return;
-  const bawah = m.workArea.position.y + m.workArea.size.height;
-  const batas = bawah - Math.round(h * f);
-  if (pos.y > batas) await jendela.setPosition(new PhysicalPosition(pos.x, Math.max(m.workArea.position.y, batas)));
+function posisiTersimpan() {
+  const p = JSON.parse(localStorage.getItem(KUNCI_POSISI) || "null");
+  return Number.isFinite(p?.x) && Number.isFinite(p?.y) ? p : null;
 }
 
-async function tentukanSisi(pos) {
-  const monitor = (await availableMonitors()).find((m) => dalam(pos, m)) ?? (await primaryMonitor());
-  if (!monitor) return;
-  const f = await jendela.scaleFactor();
-  // Titik tengah avatar (bukan seluruh jendela, karena lebar jendela berubah-ubah).
-  const xAvatar = sisi.value === "kanan" ? pos.x + lebar * f - 60 * f : pos.x + 60 * f;
-  sisi.value = xAvatar > monitor.position.x + monitor.size.width / 2 ? "kanan" : "kiri";
-}
-const dalam = (pos, m) =>
-  pos.x >= m.position.x &&
-  pos.x < m.position.x + m.size.width &&
-  pos.y >= m.position.y &&
-  pos.y < m.position.y + m.size.height;
-
-/** Kembalikan posisi terakhir; kalau tidak ada atau monitornya sudah tidak ada, taruh di pojok kanan bawah. */
-async function aturPosisiAwal() {
-  const simpanan = JSON.parse(localStorage.getItem(KUNCI_POSISI) || "null");
-  const monitors = await availableMonitors();
-  if (simpanan && monitors.some((m) => dalam(simpanan, m))) {
-    await jendela.setPosition(new PhysicalPosition(simpanan.x, simpanan.y));
-    return tentukanSisi(simpanan);
-  }
-  const m = await primaryMonitor();
-  if (!m) return;
-  const f = m.scaleFactor;
-  const area = m.workArea;
-  const pos = { x: area.position.x + area.size.width - Math.round(150 * f), y: area.position.y + area.size.height - Math.round(150 * f) };
-  await jendela.setPosition(new PhysicalPosition(pos.x, pos.y));
-  return tentukanSisi(pos);
-}
-
-let timerSimpanPosisi = null;
-function saatDigeser(pos) {
-  clearTimeout(timerSimpanPosisi);
-  timerSimpanPosisi = setTimeout(() => {
-    localStorage.setItem(KUNCI_POSISI, JSON.stringify({ x: pos.x, y: pos.y }));
-    if (!gelembung.value && !menuBuka.value && !koreksi.value.length) tentukanSisi(pos);
-  }, 400);
+let timerGeser = null;
+function saatDigeser() {
+  clearTimeout(timerGeser);
+  timerGeser = setTimeout(sesuaikanUkuran, 400);
 }
 
 // ---- Menu ----
@@ -378,10 +360,11 @@ async function bukaMenu() {
 const lepas = [];
 let pengamat = null;
 let timerKuota = null;
+let timerLayar = null;
 onMounted(async () => {
   pengamat = new ResizeObserver(sesuaikanUkuran);
   pengamat.observe(elIsi.value);
-  await aturPosisiAwal();
+  await sesuaikanUkuran();
 
   status.value = await invoke("status_pendengar");
   adaKunci.value = (await invoke("status_api_key")).ada;
@@ -392,7 +375,10 @@ onMounted(async () => {
       // Bisa dibisukan dari tray, jadi pesannya mengikuti status, bukan tombol. Mode game sengaja tanpa pesan.
       if (dibisukan.value && sebelumnya !== "bisu") tampilkanPesan("Mikrofon dibisukan.", "info", 3000);
     }),
-    await listen("tray:pengaturan", bukaPengaturan),
+    await listen("tray:pengaturan", () => {
+      bukaPengaturan();
+      sesuaikanUkuran();
+    }),
     await listen("wakeword:level", (e) => {
       level.value = e.payload;
       perbaruiPosisi(e.payload);
@@ -459,7 +445,7 @@ onMounted(async () => {
       cekKuota();
     }),
     await listen(EVENT_AVATAR, () => (avatar.value = muatAvatar())),
-    await jendela.onMoved((e) => saatDigeser(e.payload)),
+    await jendela.onMoved(saatDigeser),
   );
 
   cekKuota();
@@ -468,6 +454,8 @@ onMounted(async () => {
   window.addEventListener("keydown", (e) => e.key === "Escape" && tutupMenu());
   // Cek pergantian hari (kuota direset) tiap menit.
   timerKuota = setInterval(cekKuota, 60_000);
+  // Resolusi, skala, atau susunan monitor bisa berubah tanpa jendela ini diberi tahu.
+  timerLayar = setInterval(sesuaikanUkuran, 5_000);
 
   // Tanpa API key: jangan mendengarkan (mic tidak dibuka), langsung buka Pengaturan supaya kunci diisi.
   if (!adaKunci.value) bukaPengaturan();
@@ -488,6 +476,7 @@ onUnmounted(() => {
   lepas.forEach((f) => f());
   pengamat?.disconnect();
   clearInterval(timerKuota);
+  clearInterval(timerLayar);
 });
 </script>
 
