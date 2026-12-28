@@ -165,8 +165,8 @@ Dikerjakan di laptop pengembangan. Komputer pemakai tidak perlu Rust, Node.js, a
    ```
 
 3. Hasilnya:
-   - `src-tauri/target/release/bundle/nsis/Tutor Bahasa_0.1.0_x64-setup.exe`: installer `.exe` (yang biasanya dibagikan)
-   - `src-tauri/target/release/bundle/msi/Tutor Bahasa_0.1.0_x64_en-US.msi`: installer `.msi`
+   - `src-tauri/target/release/bundle/nsis/Tutor Bahasa_<versi>_x64-setup.exe`: installer `.exe` (yang biasanya dibagikan)
+   - `src-tauri/target/release/bundle/msi/Tutor Bahasa_<versi>_x64_en-US.msi`: installer `.msi`
    - `src-tauri/target/release/tutor-bahasa.exe`: program tanpa installer (butuh folder `resources` di sebelahnya, jadi
      lebih baik pakai installer)
 

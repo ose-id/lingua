@@ -21,6 +21,28 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
+      # Gagal di awal kalau kunci belum dipasang, daripada setelah build belasan menit.
+      - name: Cek kunci tanda tangan
+        shell: bash
+        env:
+          KUNCI: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+        run: |
+          if [ -z "$KUNCI" ]; then
+            echo "::error::Secret TAURI_SIGNING_PRIVATE_KEY belum dibuat (Settings > Secrets and variables > Actions)."
+            exit 1
+          fi
+      # Model wake word tidak masuk git. Tanpa langkah ini build tetap berhasil, tetapi aplikasinya tidak bisa mendengar wake word.
+      - name: Pasang model wake word
+        shell: bash
+        run: |
+          nama=sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01
+          curl -fsSL --retry 3 -o kws.tar.bz2 "https://github.com/k2-fsa/sherpa-onnx/releases/download/kws-models/$nama.tar.bz2"
+          echo "f170013b4716e41b62b9bfd809687c207cef798ef9bc6534d524e17af9b6561a *kws.tar.bz2" | sha256sum -c -
+          tar -xjf kws.tar.bz2
+          m=epoch-12-avg-2-chunk-16-left-64.int8.onnx
+          cp "$nama/encoder-$m" "$nama/decoder-$m" "$nama/joiner-$m" "$nama/tokens.txt" "$nama/bpe.model" src-tauri/resources/kws/
+          rm -rf kws.tar.bz2 "$nama"
+          ls -l src-tauri/resources/kws
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -38,7 +60,7 @@ jobs:
         with:
           tagName: v__VERSION__
           releaseName: "Tutor Bahasa v__VERSION__"
-          releaseBody: "Lihat perubahan di bawah."
+          releaseBody: "See what is new below."
           releaseDraft: true
           prerelease: false
           args: --bundles nsis
