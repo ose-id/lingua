@@ -59,7 +59,7 @@ const waveHeights = ["h-6", "h-10", "h-8", "h-5", "h-9"];
 
     <!-- Logo melayang dengan cincin dan gelombang -->
     <div
-      class="muncul relative mx-auto flex h-80 w-80 items-center justify-center md:h-[28rem] md:w-[28rem]"
+      class="muncul relative mx-auto flex aspect-square w-full max-w-80 items-center justify-center md:max-w-[28rem]"
       style="--tunda: 300ms"
     >
       <span class="cincin absolute inset-0 rounded-full border border-jingga/60"></span>
